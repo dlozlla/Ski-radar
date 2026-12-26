@@ -1,0 +1,14 @@
+{
+  "name": "ski-radar",
+  "version": "0.1.0",
+  "description": "Seguimiento y estimación a 15 días de las condiciones de esquí",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "demo": "DEMO=1 PORT=3001 npm start",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  }
+}

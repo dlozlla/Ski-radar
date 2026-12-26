@@ -1,0 +1,47 @@
+import { MODELS, AUTO } from './models.js';
+import { bandsOf } from './openmeteo.js';
+import { createPack, clonePack, simulate } from './snow.js';
+import { summarizeDays } from './conditions.js';
+
+const WIND_FACTOR = { base: 1, media: 1.15, cima: 1.3 };
+const LOOKBACK_H = 168;
+
+const observedFor = (band, observations) => Object.fromEntries(observations.map((o) => [
+  o.date, band === 'base' ? o.min : band === 'cima' ? o.max : (o.min + o.max) / 2,
+]));
+
+/** Calcula el informe completo: cada modelo × altitud × día, más el grado de acuerdo entre modelos. */
+export function buildReport(resort, weather, observations = []) {
+  const bands = bandsOf(resort);
+  const models = {};
+  bands.forEach((band, b) => {
+    const opts = { observed: observedFor(band.id, observations), windFactor: WIND_FACTOR[band.id] };
+    const pack = createPack(weather.initialDepthCm[b]);
+    const past = simulate(pack, weather.past[b], opts).slice(-LOOKBACK_H);
+    for (const { id } of MODELS) {
+      if (!weather.models[id]) continue;
+      const future = simulate(clonePack(pack), weather.models[id][b], opts);
+      (models[id] ??= {})[band.id] = summarizeDays([...past, ...future], weather.today);
+    }
+  });
+  const consensus = Object.fromEntries(bands.map((b) => [b.id, agreement(models, b.id)]));
+  return { today: weather.today, bands, models, consensus };
+}
+
+export function agreement(models, band) {
+  const dates = [...new Set(Object.values(models).flatMap((m) => m[band].map((d) => d.date)))].sort();
+  return dates.map((date, lead) => {
+    // "Automático" no cuenta: es una mezcla de los demás
+    const ds = Object.entries(models).filter(([id]) => id !== AUTO)
+      .map(([, m]) => m[band].find((d) => d.date === date)).filter(Boolean);
+    const range = (f) => (ds.length ? [Math.min(...ds.map(f)), Math.max(...ds.map(f))] : null);
+    const snow = range((d) => d.snow); const sc = range((d) => d.score);
+    let conf = 100 - 4.5 * lead;
+    if (snow) conf -= Math.min(30, 1.5 * (snow[1] - snow[0])) + Math.min(20, 0.5 * (sc[1] - sc[0]));
+    if (ds.length < 2) conf -= 10;
+    return {
+      date, models: ds.length, snow, depth: range((d) => d.depth), score: sc,
+      confidence: conf >= 70 ? 'alta' : conf >= 45 ? 'media' : 'baja',
+    };
+  });
+}

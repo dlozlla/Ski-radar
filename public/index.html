@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ski Radar</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M5 85 40 20l18 32 10-14 27 47z' fill='%23257de0'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Ski Radar</h1>
+  <button id="add" type="button">Añadir estaciones</button>
+</header>
+<p id="demo" class="banner" hidden>Modo demo: la meteorología es inventada, no la uses para decidir nada.</p>
+<main>
+  <div class="filters">
+    <label>Modelo de predicción <select id="model"></select></label>
+    <fieldset><legend>Altitud</legend><div id="bands" class="seg"></div></fieldset>
+  </div>
+  <p id="model-note" class="muted"></p>
+  <p id="status" role="status" class="muted"></p>
+  <section id="radar"></section>
+  <section id="detail"></section>
+  <p class="muted">Datos meteorológicos de <a href="https://open-meteo.com/">Open-Meteo</a>. Estimación orientativa: no valora el riesgo de aludes.</p>
+</main>
+<dialog id="picker">
+  <form method="dialog">
+    <h2>¿Qué estaciones quieres seguir?</h2>
+    <div id="options"></div>
+    <menu><button value="cancel" class="ghost">Cancelar</button><button value="ok">Seguir</button></menu>
+  </form>
+</dialog>
+<div id="tip" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
