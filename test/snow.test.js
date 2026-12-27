@@ -97,3 +97,35 @@ test('el detalle baja con la antelación', () => {
   assert.ok(c.slice(7).every((x) => x.confidence !== 'alta'));
   assert.ok(c.slice(10).every((x) => x.confidence === 'baja'));
 });
+
+const runWith = (observed, hs) => summarizeDays(simulate(createPack(80), hs, { observed, elevation: 1800 }), hs[0].time.slice(0, 10));
+
+test('el estado del parte se arrastra a los días siguientes hasta que algo lo cambia', () => {
+  const calm = runWith({ '2027-01-01': { type: 'polvo' } }, hours(7, () => ({})));
+  assert.deepEqual(calm.map((d) => d.piste), ['polvo', 'polvo_dura', 'polvo_dura', 'polvo_dura', 'polvo_dura', 'dura', 'dura']);
+  assert.deepEqual(calm.map((d) => d.reported), [true, false, false, false, false, false, false]);
+  const snows = runWith({ '2027-01-01': { type: 'hielo' } }, hours(4, (i) => ({ P: i >= 54 && i < 80 ? 1 : 0 })));
+  assert.deepEqual(snows.map((d) => d.piste), ['hielo', 'hielo', 'polvo', 'polvo']);
+  const freezes = runWith({ '2027-01-01': { type: 'humeda' } }, hours(2, () => ({ T: -6 })));
+  assert.equal(freezes[1].piste, 'hielo');
+});
+
+test('el parte habla de las pistas: no cambia la nieve virgen de fuera', () => {
+  const hs = hours(3, (i) => ({ P: i < 32 ? 1 : 0 }));
+  const a = runWith({}, hs); const b = runWith({ '2027-01-02': { type: 'dura' } }, hs);
+  assert.equal(b[1].piste, 'dura');
+  assert.deepEqual(b.map((d) => [d.off, d.powder.level]), a.map((d) => [d.off, d.powder.level]));
+});
+
+test('mañana, tarde y noche: reparte bien y omite lo que falta', () => {
+  const ds = runWith({}, hours(7, (_, h) => ({ P: h >= 12 && h < 18 ? 1 : 0, T: h < 12 ? -6 : -2 })));
+  assert.deepEqual(ds[0].parts.map((p) => p.name), ['Mañana', 'Tarde', 'Noche']);
+  const [am, pm, night] = ds[0].parts;
+  assert.equal(am.snow, 0); assert.equal(night.snow, 0);
+  assert.equal(pm.sky, 'nevada'); assert.ok(pm.snow > 4);
+  assert.equal(am.snowLine, null); assert.ok(pm.snowLine > 500 && pm.snowLine < 1800);
+  assert.equal(night.tMin, -6); // incluye la madrugada siguiente
+  assert.ok(am.chill < -6);
+  assert.equal(ds[6].parts.length, 0); // más allá del sexto día
+  assert.equal(runWith({}, hours(1, () => ({})))[0].parts.length, 2); // sin la noche completa
+});

@@ -1,4 +1,5 @@
 import { resortById } from '../public/lib/resorts.js';
+import { REPORT_TYPES } from '../public/lib/conditions.js';
 import { openDb } from './db.js';
 import { nextJob, runJob } from './jobs.js';
 import { isLoggedIn, login, sessionCookie } from './auth.js';
@@ -19,11 +20,15 @@ async function readJson(req) {
   try { return JSON.parse(text) ?? {}; } catch { throw new HttpError(400, 'JSON no válido'); }
 }
 
-function parseObservation({ date, min, max }) {
+/** Un parte puede traer espesores, estado de la nieve o las dos cosas. */
+function parseObservation({ date, min = null, max = null, type = null }) {
   const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10); // margen por husos horarios
   if (!/^\d{4}-\d\d-\d\d$/.test(date) || Number.isNaN(Date.parse(date)) || date > tomorrow) throw new HttpError(400, 'La fecha no es válida o es futura');
-  if (![min, max].every((x) => Number.isFinite(x) && x >= 0 && x <= 1000) || min > max) throw new HttpError(400, 'Los espesores deben ir de 0 a 1000 cm, con el mínimo no mayor que el máximo');
-  return { date, min, max };
+  const hasDepth = min !== null || max !== null;
+  if (hasDepth && (![min, max].every((x) => Number.isFinite(x) && x >= 0 && x <= 1000) || min > max)) throw new HttpError(400, 'Los espesores deben ir de 0 a 1000 cm, con el mínimo no mayor que el máximo');
+  if (type !== null && !REPORT_TYPES.includes(type)) throw new HttpError(400, 'Estado de la nieve desconocido');
+  if (!hasDepth && type === null) throw new HttpError(400, 'Indica los espesores o el estado de la nieve');
+  return { date, min, max, type };
 }
 
 async function state(db) {
@@ -32,7 +37,7 @@ async function state(db) {
     id: f.resort, since: f.since, historyAt: f.history_at,
     error: f.forecast_error ?? f.history_error,
     captures: captures.filter((c) => c.resort === f.resort).map((c) => ({ id: c.id, fetchedAt: c.fetched_at })),
-    observations: observations.filter((o) => o.resort === f.resort).map(({ date, min, max }) => ({ date, min, max })),
+    observations: observations.filter((o) => o.resort === f.resort).map(({ date, min, max, type }) => ({ date, min, max, type })),
   }));
 }
 

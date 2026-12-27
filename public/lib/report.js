@@ -15,26 +15,29 @@ const LOOKBACK_H = 168;
 export const TIERS = [{ name: 'Previsión', days: 7 }, { name: 'Tendencia', days: 10 }, { name: 'Muy incierto', days: 15 }];
 export const tierOf = (lead) => (lead < TIERS[0].days ? 0 : lead < TIERS[1].days ? 1 : 2);
 
-const observedFor = (band, observations) => Object.fromEntries(observations.map((o) => [
-  o.date, band === 'base' ? o.min : band === 'cima' ? o.max : (o.min + o.max) / 2,
-]));
+const observedFor = (band, observations) => Object.fromEntries(observations.map((o) => [o.date, {
+  depth: o.min == null ? null : band === 'base' ? o.min : band === 'cima' ? o.max : (o.min + o.max) / 2,
+  type: o.type,
+}]));
 
 /** Calcula el informe completo: cada modelo × altitud × día, más el grado de acuerdo entre modelos. */
 export function buildReport(resort, weather, observations = []) {
   const bands = bandsOf(resort);
   const models = {};
+  const checks = {}; // fecha -> espesor que calculaba la app antes de cada corrección
   bands.forEach((band, b) => {
-    const opts = { observed: observedFor(band.id, observations), windFactor: WIND_FACTOR[band.id] };
+    const opts = { observed: observedFor(band.id, observations), windFactor: WIND_FACTOR[band.id], elevation: band.elevation };
+    const onObserved = (date, cm) => { (checks[date] ??= {})[band.id] = cm; };
     const pack = createPack(weather.initialDepthCm[b]);
-    const past = simulate(pack, weather.past[b], opts).slice(-LOOKBACK_H);
+    const past = simulate(pack, weather.past[b], { ...opts, onObserved }).slice(-LOOKBACK_H);
     for (const { id } of MODELS) {
       if (!weather.models[id]) continue;
-      const future = simulate(clonePack(pack), weather.models[id][b], opts);
+      const future = simulate(clonePack(pack), weather.models[id][b], id === AUTO ? { ...opts, onObserved } : opts);
       (models[id] ??= {})[band.id] = summarizeDays([...past, ...future], weather.today);
     }
   });
   const consensus = Object.fromEntries(bands.map((b) => [b.id, agreement(models, b.id)]));
-  return { today: weather.today, bands, models, consensus };
+  return { today: weather.today, bands, models, consensus, checks };
 }
 
 export function agreement(models, band) {

@@ -15,11 +15,15 @@ export const SNOW_TYPES = {
   costra: { name: 'Costra', quality: 25, text: 'Capa helada sobre nieve más blanda. Difícil de esquiar.' },
   insuficiente: { name: 'Insuficiente', quality: 0, text: 'No hay espesor bastante para esquiar.' },
 };
+/** Estados que puede traer un parte: se refieren a las pistas. */
+export const REPORT_TYPES = ['polvo', 'polvo_dura', 'dura', 'primavera', 'humeda', 'hielo'];
 export const POWDER = ['Nada', 'Poca', 'Probable', 'Alta'];
 
 /** Estado de la nieve en pista, que se pisa cada noche. */
 export function classifyPiste(c) {
   if (c.depth < 5) return 'insuficiente';
+  const known = fromReport(c);
+  if (known) return known;
   const nightFreeze = c.nightMin < -1;
   if (c.rainMm >= 1) return 'humeda';
   if (c.wetShare >= 0.4) return nightFreeze && c.f24 < 5 ? 'primavera' : 'humeda';
@@ -28,6 +32,19 @@ export function classifyPiste(c) {
   if (c.recentRain >= 2 && c.dayMax < 0) return 'hielo';
   if (c.hoursSinceWet < 96 && c.dayMax < -2) return 'hielo';
   return 'dura';
+}
+
+/**
+ * Estado de pistas que se deduce del último parte. Vale mientras no cambien las cosas:
+ * si nieva, llueve, funde o pasan 5 días, vuelve a mandar el cálculo (null).
+ */
+function fromReport({ reported: r, ...c }) {
+  if (!r || r.hours > 120) return null;
+  if (r.hours < 8) return r.type; // el mismo día manda el parte
+  if (r.snow + 0.5 * c.snowWindow >= 3 || c.rainMm >= 1 || c.wetShare >= 0.4) return null;
+  if (r.wet || r.type === 'humeda' || r.type === 'primavera') return c.dayMax < -2 ? 'hielo' : 'dura';
+  if (r.type === 'polvo' || r.type === 'polvo_dura') return r.hours <= 96 ? 'polvo_dura' : 'dura';
+  return r.type;
 }
 
 /** Estado de la nieve natural, sin pisar. */
@@ -53,17 +70,42 @@ export function powderChance(c) {
   return { level, cm: round(cm), why };
 }
 
-function sky(day, c) {
-  if (c.snowDay >= 1 && c.gust >= 60) return 'ventisca';
-  if (c.rainMm >= 1 && c.snowDay >= 2) return 'mixto';
-  if (c.rainMm >= 1) return 'lluvia';
-  if (c.snowDay >= 10) return 'nevada';
-  if (c.snowDay >= 1) return 'nieve_debil';
-  const known = day.filter((r) => r.cloud != null);
-  if (c.lowCloud >= 85) return 'niebla';
-  if (!known.length) return 'sin_dato';
-  const cloud = sum(known, (r) => r.cloud) / known.length;
+/** Cielo de un tramo de horas. `heavy` son los cm a partir de los que se considera nevada. */
+function sky(hours, heavy) {
+  const snow = sum(hours, (r) => r.snowCm); const rain = sum(hours, (r) => r.rain);
+  if (snow >= 1 && Math.max(...hours.map((r) => r.gust)) >= 60) return 'ventisca';
+  if (rain >= 1) return snow >= 2 ? 'mixto' : 'lluvia';
+  if (snow >= heavy) return 'nevada';
+  if (snow >= 1) return 'nieve_debil';
+  if (mean(hours, 'low') >= 85) return 'niebla';
+  const cloud = mean(hours, 'cloud');
+  if (cloud == null) return 'sin_dato';
   return cloud >= 75 ? 'nublado' : cloud >= 35 ? 'intervalos' : 'sol';
+}
+function mean(hours, key) {
+  const v = hours.map((r) => r[key]).filter((x) => x != null);
+  return v.length ? sum(v, (x) => x) / v.length : null;
+}
+
+/** ECMWF da datos cada 6 h a partir de las 144 h: más allá no se puede separar mañana, tarde y noche. */
+export const PART_DAYS = 6;
+const PARTS = [['Mañana', 6, 12], ['Tarde', 12, 18], ['Noche', 18, 30]]; // la noche llega hasta las 6 h del día siguiente
+
+/** Meteorología por tramos. `start` es la posición de las 00 h del día. Omite los tramos incompletos. */
+function dayParts(records, start) {
+  return PARTS.flatMap(([name, from, to]) => {
+    const hs = records.slice(start + from, start + to);
+    if (hs.length < to - from || !hs.every((r) => r.known)) return [];
+    const lines = hs.map((r) => r.snowLine).filter((x) => x != null);
+    return [{
+      name, sky: sky(hs, 4),
+      tMin: round(Math.min(...hs.map((r) => r.T))), tMax: round(Math.max(...hs.map((r) => r.T))),
+      chill: round(Math.min(...hs.map((r) => r.chill))),
+      snow: round(sum(hs, (r) => r.snowCm), 1), rain: round(sum(hs, (r) => r.rain), 1),
+      wind: round(mean(hs, 'wind')), gust: round(Math.max(...hs.map((r) => r.gust))), gustKnown: hs.some((r) => r.gustKnown),
+      snowLine: lines.length ? Math.round(sum(lines, (x) => x) / lines.length / 100) * 100 : null,
+    }];
+  });
 }
 
 function interpolate(x, pts) {
@@ -113,6 +155,7 @@ export function summarizeDays(records, from) {
     const c = {
       depth: at.depth, f24: at.f24, f48: at.f48, f72: at.f72,
       snowSinceWet: at.snowSinceWet, hoursSinceWet: at.hoursSinceWet, hoursSinceSnow: at.hoursSinceSnow,
+      reported: at.reported,
       snowDay: sum(day, (r) => r.snowCm), snowWindow: sum(win, (r) => r.snowCm),
       rainMm: sum(win, (r) => r.rain), recentRain: sum(before(48), (r) => r.rain),
       wetShare: win.filter((r) => r.wet).length / win.length,
@@ -132,7 +175,9 @@ export function summarizeDays(records, from) {
     const powder = powderChance(c);
     days.push({
       date,
-      sky: sky(win, c),
+      sky: sky(win, 6),
+      parts: days.length < PART_DAYS ? dayParts(records, ids[0]) : [],
+      reported: at.reported?.hours === 0 && at.reported.type === piste,
       tMin: round(Math.min(...day.map((r) => r.T))), tMax: round(Math.max(...day.map((r) => r.T))),
       wind: round(c.wind), gust: round(c.gust), gustKnown: c.gustKnown, rain: round(sum(day, (r) => r.rain), 1),
       snow: round(c.snowDay, 1), fresh24: round(c.f24), fresh72: round(c.f72), depth: round(c.depth),

@@ -10,6 +10,11 @@ export function wetBulb(T, RH) {
   return T * Math.atan(0.151977 * Math.sqrt(r + 8.313659)) + Math.atan(T + r) - Math.atan(r - 1.676331)
     + 0.00391838 * r ** 1.5 * Math.atan(0.023101 * r) - 4.686035;
 }
+/** Altitud aproximada a partir de la cual cuaja: donde la mitad de la precipitación cae en forma de nieve. */
+export const snowLine = (elevation, T, RH) => Math.max(0, elevation + (wetBulb(T, RH) - 0.9) / 0.0055);
+/** Sensación térmica (fórmula de Environment Canada, viento en km/h). */
+export const windChill = (T, wind) => (T <= 10 && wind >= 4.8
+  ? 13.12 + 0.6215 * T - 11.37 * wind ** 0.16 + 0.3965 * T * wind ** 0.16 : T);
 export const snowFraction = (T, RH) => clamp(1 - wetBulb(T, RH) / 1.8, 0, 1);
 /** Densidad de la nieve nueva (Hedstrom y Pomeroy, 1998). */
 export const newSnowDensity = (T) => clamp(67.92 + 51.25 * Math.exp(Math.min(T, 1.5) / 2.59), 60, 180);
@@ -18,9 +23,10 @@ export function createPack(depthCm = 0) {
   return {
     layers: depthCm > 0 ? [{ ice: (depthCm / 100) * 300, rho: 300, age: 999 }] : [], // de abajo arriba
     liquid: 0, snowSinceWet: 0, hoursSinceWet: 999, hoursSinceSnow: 999, recentSnow: 0,
+    reported: null, // último estado de pistas según el parte, y lo ocurrido desde entonces
   };
 }
-export const clonePack = (p) => ({ ...p, layers: p.layers.map((l) => ({ ...l })) });
+export const clonePack = (p) => ({ ...p, reported: p.reported && { ...p.reported }, layers: p.layers.map((l) => ({ ...l })) });
 
 const cm = (l) => (l.ice / l.rho) * 100;
 export const depthOf = (p, maxAge = Infinity) => p.layers.reduce((s, l) => (l.age <= maxAge ? s + cm(l) : s), 0);
@@ -88,6 +94,12 @@ export function step(p, h) {
   p.recentSnow = p.recentSnow * 0.96 + snowCm;
   p.hoursSinceSnow = snowCm > 0 && p.recentSnow >= 3 ? 0 : p.hoursSinceSnow + 1;
 
+  if (p.reported) {
+    p.reported.hours++;
+    p.reported.snow += snowCm;
+    p.reported.wet ||= wet;
+  }
+
   // Funde en una sola las capas de más de 4 días
   let n = 0;
   while (n < p.layers.length && p.layers[n].age > 96) n++;
@@ -99,27 +111,34 @@ export function step(p, h) {
   }
 
   return {
-    time: h.time, T, P, rain, snowCm, melt, wet,
+    time: h.time, T, P, chill: windChill(T, h.wind ?? 0), snowLine: P > 0.1 && h.elevation ? snowLine(h.elevation, T, h.RH) : null, rain, snowCm, melt, wet,
     known: h.known ?? true, sun: h.SW != null,
     // Si el modelo no da rachas se estiman, y se avisa: suelen ser 1,5 veces el viento medio
     wind: h.wind ?? 0, gust: h.gust ?? (h.wind ?? 0) * 1.5, gustKnown: h.gust != null, cloud: h.cloud, low: h.low,
     depth: depthOf(p), f24: depthOf(p, 24), f48: depthOf(p, 48), f72: depthOf(p, 72),
     snowSinceWet: p.snowSinceWet, hoursSinceWet: p.hoursSinceWet, hoursSinceSnow: p.hoursSinceSnow,
+    reported: p.reported && { ...p.reported },
   };
 }
 
 /**
- * Simula una serie horaria. `observed` es {fecha: cm} y se aplica a las 10 h de ese día.
+ * Simula una serie horaria. `observed` es {fecha: {depth, type}} y se aplica a las 10 h de ese día.
+ * `onObserved(fecha, cm)` recibe lo que calculaba el modelo antes de corregirlo.
  * `windFactor` compensa que los modelos globales suavizan el viento en las cotas altas.
  */
-export function simulate(pack, hours, { observed = {}, windFactor = 1 } = {}) {
+export function simulate(pack, hours, { observed = {}, windFactor = 1, elevation = 0, onObserved } = {}) {
   return hours.map((h, i) => {
     const prev = hours[i - 1];
-    const x = { ...h, T: h.T ?? prev?.T ?? 0, known: h.T != null && h.P != null };
+    const x = { ...h, T: h.T ?? prev?.T ?? 0, known: h.T != null && h.P != null, elevation };
     if (x.wind != null) x.wind *= windFactor;
     if (x.gust != null) x.gust *= windFactor;
     const [date, clock] = h.time.split('T');
-    if (clock === '10:00' && observed[date] != null) calibrate(pack, observed[date]);
+    const seen = clock === '10:00' && observed[date];
+    if (seen) {
+      onObserved?.(date, Math.round(depthOf(pack)));
+      if (seen.depth != null) calibrate(pack, seen.depth);
+      if (seen.type) pack.reported = { type: seen.type, hours: -1, snow: 0, wet: false };
+    }
     return step(pack, x);
   });
 }

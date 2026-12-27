@@ -110,6 +110,13 @@ test('un parte real corrige el espesor; se valida la entrada', async () => {
   assert.equal((await remote.load())[0].observations.length, 0);
   await assert.rejects(remote.observe('san-isidro', { date: '2099-01-01', min: 1, max: 2 }), /fecha/);
   await assert.rejects(remote.observe('san-isidro', { date, min: 9, max: 2 }), /espesores/);
+  await assert.rejects(remote.observe('san-isidro', { date }), /Indica/);
+  await assert.rejects(remote.observe('san-isidro', { date, type: 'insuficiente' }), /desconocido/);
+  await remote.observe('san-isidro', { date, type: 'hielo' });
+  const f = (await remote.load())[0];
+  const today = f.report.models.gfs_seamless.media[0];
+  assert.deepEqual([today.piste, today.reported], ['hielo', true]);
+  assert.ok(f.report.checks[date].cima > 0);
 });
 
 test('nextJob: respeta plazos, espera tras un fallo y elige lo más atrasado', () => {

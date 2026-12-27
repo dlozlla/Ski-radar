@@ -1,5 +1,5 @@
 import { MODELS } from './lib/models.js';
-import { SNOW_TYPES, POWDER } from './lib/conditions.js';
+import { SNOW_TYPES, POWDER, REPORT_TYPES, PART_DAYS } from './lib/conditions.js';
 import { TIERS, tierOf } from './lib/report.js';
 import { RESORTS, AREAS, todayLocal } from './lib/resorts.js';
 import { remote, demo, LoginNeeded } from './source.js';
@@ -137,7 +137,7 @@ function renderDetail() {
   const best = firm.length && firm.reduce((a, b) => (b.score > a.score ? b : a));
   const summary = best && el('p', {}, `Mejor día de los próximos ${firm.length} según ${modelName(ui.model)}: `, el('strong', {}, longDay(best.date)), `, nota ${best.score} con nieve ${snow(best.piste).name.toLowerCase()}. En ese plazo caerían ${num(Math.round(firm.reduce((s, d) => s + d.snow, 0)))} cm a ${num(band.elevation)} m.${days.length < horizon() ? ` Este modelo solo llega a ${days.length} días.` : ''}`);
   box.replaceChildren(...[head, error, summary,
-    el('div', { class: 'panel day' }, day ? (tier(day.date) ? trendPanel(day, f) : dayPanel(day, f)) : el('p', {}, `${modelName(ui.model)} no llega al ${ui.date ? longDay(ui.date) : 'día elegido'}.`), modelsPanel(f)),
+    el('div', { class: 'panel day' }, day ? (tier(day.date) ? trendPanel(day, f) : dayPanel(day, f)) : el('p', {}, `${modelName(ui.model)} no llega al ${ui.date ? longDay(ui.date) : 'día elegido'}.`), modelsPanel(f), day && el('div', { class: 'wide' }, partsPanel(day))),
     el('section', { class: 'grid2' },
       el('div', { class: 'panel' }, el('h3', {}, `Nieve nueva por día a ${num(band.elevation)} m (cm)`), snowChart(days), days.some((d) => tier(d.date)) && el('p', { class: 'muted' }, 'Más tenue: tendencia, a más de 7 días.')),
       el('div', { class: 'panel' }, el('h3', {}, 'Espesor estimado por altitud (cm)'), depthChart(f))),
@@ -155,7 +155,7 @@ function dayPanel(d, f) {
     el('div', { class: 'head' }, el('div', { class: `big ${q(d.score)}` }, String(d.score)),
       el('div', {}, el('h2', {}, cap(longDay(d.date))), el('div', {}, `Jornada ${LEVELS[levelOf(d.score)][1].toLowerCase()}`), el('div', { class: 'muted' }, `Fiabilidad ${c.confidence}`))),
     el('dl', {},
-      item('En pista', P.name, P.text),
+      item('En pista', P.name, d.reported ? `Según el parte de la estación. ${P.text}` : P.text),
       item('Fuera de pista', O.name, d.off === 'insuficiente' ? 'Menos de 30 cm de nieve natural.' : O.text),
       item('Nieve virgen', POWDER[d.powder.level], `Unos ${d.powder.cm} cm sin transformar${why}.`),
       item('Recién caída', `${d.fresh24} cm en 24 h`, `${d.fresh72} cm en 72 h, ya asentada, a las 10 h.`),
@@ -163,6 +163,25 @@ function dayPanel(d, f) {
       item('Tiempo', `${icon} ${sky}`, `De ${d.tMin} a ${d.tMax} °C${d.rain >= 0.5 ? `, ${num(d.rain)} mm de lluvia` : ''}.`),
       item('Viento', `${d.wind} km/h`, `Rachas de ${d.gust} km/h${d.gustKnown ? '' : ' (estimadas)'}.`)),
     d.notes.length > 0 && el('ul', { class: 'notes' }, d.notes.map((n) => el('li', {}, n))));
+}
+
+function partsPanel(d) {
+  if (!d.parts.length) return el('p', { class: 'muted' }, `El detalle de mañana, tarde y noche solo se da para los próximos ${PART_DAYS} días. Más allá los modelos no dan datos suficientes por horas.`);
+  const icon = (p) => (p.name === 'Noche' && p.sky === 'sol' ? ['🌙', 'Despejado'] : SKY[p.sky]);
+  const rows = [
+    ['Tiempo', (p) => icon(p).join(' ')],
+    ['Temperatura', (p) => `${p.tMin} / ${p.tMax} °C`],
+    ['Sensación mínima', (p) => `${p.chill} °C`],
+    ['Nieve', (p) => (p.snow ? `${num(p.snow)} cm` : '–')],
+    ['Lluvia', (p) => (p.rain ? `${num(p.rain)} mm` : '–')],
+    ['Cota de nieve aprox.', (p) => (p.snowLine == null ? '–' : `${num(p.snowLine)} m`)],
+    ['Viento', (p) => `${p.wind} km/h`],
+    ['Rachas', (p) => `${p.gustKnown ? '' : '≈ '}${p.gust} km/h`],
+  ];
+  return el('div', {}, el('h3', {}, 'Mañana, tarde y noche'), el('div', { class: 'scroll' }, el('table', { class: 'data parts' },
+    el('thead', {}, el('tr', {}, el('td', {}), d.parts.map((p) => el('th', { scope: 'col' }, p.name)))),
+    el('tbody', {}, rows.map(([name, f]) => el('tr', {}, el('th', { scope: 'row' }, name), d.parts.map((p) => el('td', {}, f(p)))))))),
+    el('p', { class: 'muted' }, 'Mañana de 6 a 12 h, tarde de 12 a 18 h y noche hasta las 6 h del día siguiente.'));
 }
 
 /** Más allá de 7 días: solo horquillas y qué dicen los modelos, sin detalles que nadie puede saber. */
@@ -203,7 +222,7 @@ function daysTable(days, f) {
   const heads = [['Día'], ['Nota', 1], ['Tiempo'], ['Temp.', 1], ['Rachas', 1], ['Nieve nueva', 1], ['Espesor', 1], ['En pista'], ['Fuera de pista'], ['Virgen'], ['Fiabilidad']];
   return el('div', { class: 'scroll' }, el('table', { class: 'data' },
     el('thead', {}, el('tr', {}, heads.map(([h, n]) => el('th', { class: n && 'n' }, h)))),
-    el('tbody', {}, days.map((d) => { const t = tier(d.date); const r = (k, u = '') => (t ? span(rangeOf(f, d.date, k), u) : `${num(d[k])}${u}`); return el('tr', { 'data-date': d.date, class: [d.date === ui.date && 'sel', t && 'soft'].filter(Boolean).join(' ') || null, onclick: () => set({ date: d.date }) },
+    el('tbody', {}, days.map((d) => { const t = tier(d.date); const r = (k, u = '') => (t ? span(rangeOf(f, d.date, k), u) : `${num(d[k])}${u}`); return el('tr', { 'data-date': d.date, class: [d.date === ui.date && 'sel', t && 'soft'].filter(Boolean).join(' ') || null, onclick: () => { set({ date: d.date }); $('.day').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
       el('td', {}, el('button', { type: 'button' }, shortDay(d.date))),
       el('td', { class: 'n' }, r('score')), el('td', {}, SKY[d.sky].join(' ')), el('td', { class: 'n' }, `${d.tMin} / ${d.tMax} °C`),
       el('td', { class: 'n' }, t ? '–' : `${d.gustKnown ? '' : '≈ '}${d.gust} km/h`), el('td', { class: 'n' }, r('snow', ' cm')), el('td', { class: 'n' }, r('depth', ' cm')),
@@ -232,21 +251,24 @@ function evolutionPanel(f) {
 
 function obsPanel(f) {
   const today = todayLocal(); const id = f.id;
-  const input = (name, label, p) => el('label', {}, label, el('input', { name, required: true, ...p }));
+  const input = (name, label, p) => el('label', {}, label, el('input', { name, ...p }));
   const form = el('form', { class: 'obs', onsubmit: (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(e.target));
-    act('Recalculando…', () => source.observe(id, { date: v.date, min: +v.min, max: +v.max }));
+    act('Recalculando…', () => source.observe(id, { date: v.date, min: v.min === '' ? null : +v.min, max: v.max === '' ? null : +v.max, type: v.type || null }));
   } },
-  input('date', 'Día', { type: 'date', max: today, value: today }),
+  input('date', 'Día', { type: 'date', required: true, max: today, value: today }),
   input('min', 'Mínimo (cm)', { type: 'number', min: 0, max: 1000, inputmode: 'numeric' }),
   input('max', 'Máximo (cm)', { type: 'number', min: 0, max: 1000, inputmode: 'numeric' }),
+  el('label', {}, 'Nieve en pista', el('select', { name: 'type' }, el('option', { value: '' }, 'Sin indicar'), REPORT_TYPES.map((t) => el('option', { value: t }, snow(t).name)))),
   el('button', {}, 'Corregir'));
+  const said = (o) => [o.min != null && `de ${num(o.min)} a ${num(o.max)} cm`, o.type && snow(o.type).name.toLowerCase()].filter(Boolean).join(', ');
+  const was = (o) => { const c = f.report.checks[o.date]; return c && o.min != null ? `de ${num(c.base)} a ${num(c.cima)} cm` : '–'; };
   return el('div', { class: 'panel' }, el('h3', {}, 'Corregir con el parte de la estación'),
-    el('p', { class: 'muted' }, 'El cálculo no conoce la nieve producida ni la acumulada por el viento. Si apuntas los espesores del parte, partirá de ellos.'), form,
-    f.observations.length > 0 && el('table', { class: 'data' }, el('tbody', {}, f.observations.slice(0, 5).map((o) => el('tr', {},
-      el('td', {}, shortDay(o.date)), el('td', { class: 'n' }, `de ${num(o.min)} a ${num(o.max)} cm`),
-      el('td', { class: 'n' }, el('button', { type: 'button', onclick: () => act('Recalculando…', () => source.unobserve(id, o.date)) }, 'Quitar')))))));
+    el('p', { class: 'muted' }, 'Apunta los espesores, el estado de la nieve o las dos cosas. Los días siguientes se calculan a partir de ahí, hasta que nieve, llueva o funda.'), form,
+    f.observations.length > 0 && el('div', { class: 'scroll' }, el('table', { class: 'data' }, el('thead', {}, el('tr', {}, ['Día', 'Parte', 'Calculado antes', ''].map((h) => el('th', {}, h)))), el('tbody', {}, f.observations.slice(0, 7).map((o) => el('tr', {},
+      el('td', {}, shortDay(o.date)), el('td', {}, said(o)), el('td', {}, was(o)),
+      el('td', { class: 'n' }, el('button', { type: 'button', onclick: () => act('Recalculando…', () => source.unobserve(id, o.date)) }, 'Quitar'))))))));
 }
 
 // ---- Gráficas ----

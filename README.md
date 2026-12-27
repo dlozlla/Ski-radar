@@ -29,9 +29,19 @@ Para cada estación, a tres altitudes (base, media y cima) y con cada modelo met
 - **Nieve fuera de pista**: añade venteada y costra.
 - **Nieve virgen**: nada, poca, probable o alta, según los centímetros recientes, el viento, el calor y la base.
 - Nieve nueva, espesor, tiempo, viento y una nota de 0 a 100.
+- **Mañana, tarde y noche** de cada uno de los próximos 6 días: tiempo, temperatura, sensación térmica, nieve, lluvia, cota de nieve y viento.
 - **Fiabilidad**: baja con el plazo y con el desacuerdo entre modelos.
 
 Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. 
+
+## El parte de la estación
+
+Se pueden apuntar los espesores, el estado de las pistas o las dos cosas. El cálculo sigue a partir de ahí:
+
+- **Espesor**: sustituye al calculado, y después se suman nevadas y se restan asentamiento y fusión.
+- **Estado**: manda ese día. Después evoluciona (el polvo pasa a polvo dura y luego a dura; la húmeda, si hiela, a hielo) y deja de contar si nieva, llueve, funde o pasan 5 días. No cambia lo que se estima fuera de pista.
+
+La lista de partes muestra qué espesor calculaba la app antes de cada corrección, para ver cuánto se equivoca.
 
 ## Hasta dónde llega la previsión
 

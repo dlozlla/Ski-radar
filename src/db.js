@@ -10,7 +10,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS history (resort TEXT PRIMARY KEY, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS captures (id INTEGER PRIMARY KEY, resort TEXT NOT NULL, fetched_at TEXT NOT NULL, body TEXT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS captures_idx ON captures (resort, fetched_at)',
-  'CREATE TABLE IF NOT EXISTS observations (resort TEXT, date TEXT, min REAL NOT NULL, max REAL NOT NULL, PRIMARY KEY (resort, date))',
+  'CREATE TABLE IF NOT EXISTS observations (resort TEXT, date TEXT, min REAL, max REAL, type TEXT, PRIMARY KEY (resort, date))',
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY)',
   // Solo la primera vez: empieza siguiendo San Isidro
   `INSERT INTO followed (resort, since) SELECT 'san-isidro', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -32,7 +32,7 @@ export async function openDb(d1) {
     unfollow: (id) => q('DELETE FROM followed WHERE resort = ?', id).run(),
     captures: () => rows(q('SELECT id, resort, fetched_at FROM captures ORDER BY fetched_at DESC')),
     observations: () => rows(q('SELECT * FROM observations ORDER BY date DESC')),
-    observe: (id, o) => q('INSERT OR REPLACE INTO observations VALUES (?, ?, ?, ?)', id, o.date, o.min, o.max).run(),
+    observe: (id, o) => q('INSERT OR REPLACE INTO observations (resort, date, min, max, type) VALUES (?, ?, ?, ?, ?)', id, o.date, o.min, o.max, o.type).run(),
     unobserve: (id, date) => q('DELETE FROM observations WHERE resort = ? AND date = ?', id, date).run(),
     captureBody: (id) => q('SELECT body FROM captures WHERE id = ?', id).first('body'),
     historyBody: (resort) => q('SELECT body FROM history WHERE resort = ?', resort).first('body'),
