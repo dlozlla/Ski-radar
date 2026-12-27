@@ -121,24 +121,25 @@ function interpolate(x, pts) {
 
 /**
  * Nota de 0 a 100: 60 % nieve y 40 % tiempo, limitada por el espesor, el tipo de nieve y el viento que cierra remontes.
- * `why` es lo que más la baja, para poder explicarla.
+ * `why` es lo que más la baja, para poder explicarla: «Floja: mucho viento».
  */
 export function rate(c, piste) {
-  const { quality } = SNOW_TYPES[piste];
+  const { quality, name } = SNOW_TYPES[piste];
+  const snow = `nieve ${name.toLowerCase()}`;
   const minus = [ // lo que quita cada cosa al tiempo
-    ['el viento', interpolate(c.gust, [[40, 0], [60, 25], [80, 65], [100, 90]])],
-    ['la lluvia', Math.min(50, c.rainMm * 8)],
-    ['la niebla', interpolate(c.lowCloud, [[60, 0], [95, 25]])],
-    ['la nevada', Math.min(20, c.snowWindow * 2)],
-    ['el frío', interpolate(-c.dayMax, [[8, 0], [18, 25]])],
+    ['mucho viento', interpolate(c.gust, [[40, 0], [60, 25], [80, 65], [100, 90]])],
+    ['lluvia', Math.min(50, c.rainMm * 8)],
+    ['niebla', interpolate(c.lowCloud, [[60, 0], [95, 25]])],
+    ['nevada', Math.min(20, c.snowWindow * 2)],
+    ['mucho frío', interpolate(-c.dayMax, [[8, 0], [18, 25]])],
   ];
   const cap = [ // de aquí no pasa la nota
-    ['el poco espesor', interpolate(c.depth, [[5, 0], [15, 30], [30, 60], [50, 85], [70, 100]])],
-    ['el viento', interpolate(c.gust, [[70, 100], [90, 30], [110, 10]])],
-    ['el tipo de nieve', quality + 15], // el sol no arregla una nieve mala
+    ['poco espesor', interpolate(c.depth, [[5, 0], [15, 30], [30, 60], [50, 85], [70, 100]])],
+    ['mucho viento', interpolate(c.gust, [[70, 100], [90, 30], [110, 10]])],
+    [snow, quality + 15], // el sol no arregla una nieve mala
   ];
   const weather = clamp(100 - sum(minus, ([, x]) => x), 0, 100);
-  const lost = [...minus.map(([k, x]) => [k, 0.4 * x]), ...cap.map(([k, x]) => [k, 100 - x]), ['el tipo de nieve', 0.6 * (100 - quality)]];
+  const lost = [...minus.map(([k, x]) => [k, 0.4 * x]), ...cap.map(([k, x]) => [k, 100 - x]), [snow, 0.6 * (100 - quality)]];
   return {
     score: Math.round(Math.min(...cap.map(([, x]) => x), 0.6 * quality + 0.4 * weather)),
     why: lost.reduce((a, b) => (b[1] > a[1] ? b : a))[0],

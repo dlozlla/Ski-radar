@@ -10,8 +10,8 @@ const BURST = 5; // estaciones que se piden de golpe; el resto espera al reloj p
 export class LoginNeeded extends Error {}
 
 const yesterdayOf = (day) => new Date(Date.parse(`${day}T12:00Z`) - 864e5).toISOString().slice(0, 10);
-/** Los partes posteriores a una captura no deben influir en lo que decía entonces. */
-const report = (resort, weather, f) => buildReport(resort, weather, mergeBulletins(f.bulletins, f.observations).filter((o) => o.date <= weather.today));
+/** Calcula el informe con los partes. `past` es para una captura antigua: los posteriores no deben influir en lo que decía entonces. */
+const report = (resort, weather, f, past = false) => buildReport(resort, weather, mergeBulletins(f.bulletins, f.observations).filter((o) => !past || o.date <= weather.today));
 /** La captura más reciente de cada día. */
 function onePerDay(captures) {
   const seen = new Set();
@@ -19,7 +19,7 @@ function onePerDay(captures) {
 }
 
 async function getJson(url, options) {
-  const r = await fetch(url, options);
+  const r = await fetch(url, options).catch(() => { throw new Error('no hay conexión'); });
   const data = await r.json().catch(() => null);
   if (r.status === 401 && !url.endsWith('/login')) throw new LoginNeeded();
   if (!r.ok || !data) throw new Error(data?.error ?? data?.reason ?? `el servidor respondió ${r.status}`);
@@ -64,7 +64,7 @@ export const remote = {
   },
   async compare(f) {
     return Promise.all(onePerDay(f.captures).map(async (c) => ({
-      fetchedAt: c.fetchedAt, report: report(f.resort, toWeather(f.history, await this.call(`captures/${c.id}`)), f),
+      fetchedAt: c.fetchedAt, report: report(f.resort, toWeather(f.history, await this.call(`captures/${c.id}`)), f, true),
     })));
   },
 
@@ -73,8 +73,7 @@ export const remote = {
     await Promise.all(ids.slice(0, BURST).map((id) => this.refresh(id)));
   },
   unfollow(id) { return this.call(`followed/${id}`, 'DELETE'); },
-  refresh(id) {
-    const kinds = ['history', 'forecast', ...(resortById(id)?.bulletin ? ['bulletin'] : [])];
+  refresh(id, kinds = ['history', 'forecast', ...(resortById(id)?.bulletin ? ['bulletin'] : [])]) {
     return Promise.all(kinds.map((kind) => this.call(`followed/${id}/refresh`, 'POST', { kind })));
   },
   observe(id, o) { return this.call(`followed/${id}/observations`, 'POST', o); },
@@ -92,7 +91,7 @@ export const demo = {
     });
   },
   async compare(f) {
-    return [0, 1, 2, 3, 4].map((n) => ({ fetchedAt: new Date(Date.now() - n * 864e5).toISOString(), report: report(f.resort, demoWeather(f.resort, n), f) }));
+    return [0, 1, 2, 3, 4].map((n) => ({ fetchedAt: new Date(Date.now() - n * 864e5).toISOString(), report: report(f.resort, demoWeather(f.resort, n), f, true) }));
   },
   async follow(ids) { ids.forEach((id) => demoList.push({ id, observations: [], bulletins: [] })); },
   async unfollow(id) { demoList.splice(demoList.findIndex((f) => f.id === id), 1); },

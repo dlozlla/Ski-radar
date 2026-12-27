@@ -1,5 +1,6 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { nextJob } from '../src/jobs.js';
 import { parseHourly } from '../public/lib/openmeteo.js';
 import { RESORTS, todayLocal } from '../public/lib/resorts.js';
@@ -10,9 +11,12 @@ import { stubBody } from './helpers/openmeteo-stub.js';
 import { fakeD1 } from './helpers/d1.js';
 
 const PASSWORD = 'una-contraseña-de-prueba';
-const page = (state = 'abierta', { snow = 'Polvo-Dura', depth = '15–50 cm', time = '00:00', km = '10,1', runs = 10, lifts = 7 } = {}) => `<html><body>
-  <h1>Estaci&oacute;n ${state}</h1><p>${snow} &middot; Parte de las ${time}</p><ul><li><b>${km} km</b> Esquiables</li>
-  <li><b>${runs}/35</b> Pistas</li><li><b>${lifts}/15</b> Remontes</li><li><b>${depth}</b> Espesor</li></ul><script>var x = "99/99 Pistas";</script></body></html>`;
+const FIXTURE = readFileSync(new URL('fixtures/san-isidro.html', import.meta.url), 'utf8');
+/** La página del parte con algunos textos cambiados; por defecto, con fecha de hoy. */
+const page = (changes = { '27/12/2026': todayLocal().split('-').reverse().join('/') }) => Object.entries(changes).reduce((html, [from, to]) => {
+  assert.equal(html.split(from).length, 2, `«${from}» debe aparecer una sola vez`);
+  return html.replace(from, to);
+}, FIXTURE);
 let env; let cookie; let upstream; let direct;
 
 beforeEach(() => {
@@ -80,14 +84,14 @@ test('el parte se lee solo, se enseña y corrige el espesor y el estado', async 
   await remote.refresh('san-isidro');
   let [f] = await remote.load();
   const [b] = f.bulletins;
-  assert.deepEqual([b.date, b.open, b.km, b.runs, b.runsTotal, b.lifts, b.liftsTotal, b.min, b.max, b.type, b.quality], [todayLocal(), true, 10.1, 10, 35, 7, 15, 15, 50, 'polvo_dura', 'Polvo-Dura']);
+  assert.deepEqual([b.date, b.open, b.km, b.runs, b.runsTotal, b.lifts, b.liftsTotal, b.min, b.max, b.type, b.quality], [todayLocal(), true, 10.1, 10, 35, 7, 15, 15, 50, 'humeda', 'Húmeda']);
   const m = f.report.models.best_match;
-  assert.deepEqual([m.base[0].depth, m.cima[0].depth, m.media[0].piste], [15, 50, 'polvo_dura']);
+  assert.deepEqual([m.base[0].depth, m.cima[0].depth, m.media[0].piste], [15, 50, 'humeda']);
   assert.ok(f.report.checks[b.date].cima > 50);
   // Lo apuntado a mano manda; el parte automático se conserva
   await remote.observe('san-isidro', { date: b.date, type: 'dura' });
   [f] = await remote.load();
-  assert.deepEqual([f.report.models.best_match.media[0].piste, f.report.models.best_match.cima[0].depth, f.bulletins[0].type], ['dura', 50, 'polvo_dura']);
+  assert.deepEqual([f.report.models.best_match.media[0].piste, f.report.models.best_match.cima[0].depth, f.bulletins[0].type], ['dura', 50, 'humeda']);
 });
 
 test('si la página del parte falla o cambia, se avisa y se conserva el último', async () => {
@@ -105,15 +109,33 @@ test('si la página del parte falla o cambia, se avisa y se conserva el último'
   await assert.rejects(remote.call('followed/formigal/refresh', 'POST', { kind: 'bulletin' }), /no tiene parte/);
 });
 
-test('leer el parte: cerrada, sin espesor, y de qué día es', () => {
-  const evening = new Date('2026-12-27T19:00:00Z'); const early = new Date('2026-12-28T06:30:00Z');
-  const open = readSanIsidro(page('abierta', { time: '17:25' }), evening);
-  assert.deepEqual([open.date, open.time], ['2026-12-27', '17:25']);
-  assert.equal(readSanIsidro(page('abierta', { time: '17:25' }), early).date, '2026-12-27'); // a las 7:30, el de las 17:25 es de ayer
-  assert.equal(readSanIsidro(page('abierta', { time: '7:15' }), early).date, '2026-12-28');
-  const closed = readSanIsidro(page('cerrada', { snow: '', depth: '0–0 cm', km: '0,0', runs: 0, lifts: 0 }), evening);
-  assert.deepEqual([closed.open, closed.runs, closed.min, closed.max, closed.type, closed.quality], [false, 0, null, null, null, null]);
-  assert.throws(() => readSanIsidro('<p>Estación abierta</p>', evening), /ha cambiado/);
+test('un parte más nuevo que la previsión guardada cuenta, pero no al mirar lo que se decía antes', async () => {
+  const tomorrow = new Date(Date.parse(`${todayLocal()}T12:00Z`) + 864e5).toISOString().slice(0, 10);
+  upstream.worker = (url) => new Response(url.includes('open-meteo') ? stubBody(url) : page({ '27/12/2026': tomorrow.split('-').reverse().join('/') }));
+  await remote.login(PASSWORD);
+  await remote.refresh('san-isidro');
+  const [f] = await remote.load();
+  assert.ok(f.report.checks[tomorrow].cima > 60);
+  assert.ok(f.report.models.best_match.cima[1].depth <= 52); // 50 y lo que nieva esa hora
+  const [then] = await remote.compare(f);
+  assert.equal(then.report.checks[tomorrow], undefined);
+});
+
+test('leer el parte de San Isidro', () => {
+  const b = readSanIsidro(FIXTURE);
+  assert.deepEqual({ ...b, sectors: null }, {
+    date: '2026-12-27', time: '08:20', open: true, km: 10.1, kmTotal: 34, runs: 10, runsTotal: 35, lifts: 7, liftsTotal: 15,
+    min: 15, max: 50, quality: 'Húmeda', type: 'humeda', sectors: null,
+  });
+  assert.equal(b.sectors.length, 5);
+  assert.deepEqual(b.sectors[0], { name: 'Cebolledo', runs: [5, 10], lifts: [3, 4] });
+  assert.deepEqual(b.sectors.at(-1), { name: 'Pistas especiales', runs: [0, 3], lifts: null });
+  assert.equal(b.sectors.reduce((n, s) => n + s.runs[0], 0), b.runs);
+
+  const closed = readSanIsidro(page({ 'Estación abierta': 'Estación cerrada', '10,1': '0,0', '10 de 35': '0 de 35', '7 de 15': '0 de 15', '50 / 15': '0 / 0', 'Húmeda': '–' }));
+  assert.deepEqual([closed.open, closed.km, closed.runs, closed.lifts, closed.min, closed.max, closed.type, closed.quality], [false, 0, 0, 0, null, null, null, null]);
+  assert.throws(() => readSanIsidro('<p>Estación abierta</p>'), /ha cambiado/);
+  assert.throws(() => readSanIsidro(page({ 'data-modo="real"': 'data-modo="ejemplo"' })), /datos reales/);
 });
 
 test('los estados de la nieve se traducen, y los desconocidos no se adivinan', () => {

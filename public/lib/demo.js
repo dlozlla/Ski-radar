@@ -52,5 +52,6 @@ export function demoBulletins(now = new Date()) {
   return [[15, 45, 'Polvo-Dura', 'polvo_dura'], [15, 50, 'Polvo-Dura', 'polvo_dura'], [20, 55, 'Polvo', 'polvo'], [10, 45, 'Dura', 'dura'], [10, 45, 'Dura', 'dura']].map(([min, max, quality, type], i) => ({
     date: new Date(noon - i * 864e5).toISOString().slice(0, 10), time: '09:05', open: true,
     km: 10.1, kmTotal: 34, runs: 10, runsTotal: 35, lifts: 7, liftsTotal: 15, min, max, quality, type,
+    sectors: [['Cebolledo', 5, 10, 3, 4], ['Riopinos', 2, 6, 2, 3], ['Requejines', 3, 7, 2, 4], ['Salencias', 0, 9, 0, 4]].map(([name, a, b, c, d]) => ({ name, runs: [a, b], lifts: [c, d] })),
   }));
 }

@@ -76,7 +76,11 @@ async function logout() {
 }
 async function start() {
   say('Cargando…');
-  try { await load(); showLogin(false); say(''); } catch (e) { showLogin(false); fail(e); }
+  try { await load(); showLogin(false); say(''); } catch (e) {
+    if (e instanceof LoginNeeded) { fail(e); return; }
+    showLogin(false); say('');
+    $('#view').replaceChildren(el('section', { class: 'card' }, el('h2', {}, 'No se han podido cargar los datos'), el('p', {}, `Motivo: ${e.message}.`), el('button', { type: 'button', onclick: start }, 'Reintentar')));
+  }
 }
 // Refresca la pantalla sin interrumpir a quien esté rellenando el parte
 function refreshScreen() {

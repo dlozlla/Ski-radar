@@ -7,7 +7,7 @@ import { ui, app, set, tier, modelOf, daysOf, dayOf, firmDates, rangeOf, default
 import { icon, skyIcon, star, signal, SKY_NAMES } from './icons.js';
 import { profile } from './profile.js';
 import { bulletinBar } from './bulletin.js';
-import { chip, fold } from './common.js';
+import { chip, fold, isRecent } from './common.js';
 
 const cm = (x) => `${num(Math.round(x))} cm`;
 
@@ -58,14 +58,14 @@ function dayCard(d, f) {
   const c = f.report.consensus[ui.band].find((x) => x.date === d.date);
   const P = SNOW_TYPES[d.piste];
   const b = lastBulletin(f);
-  const closed = leadOf(d.date) < 2 && b?.open === false && leadOf(b.date) > -2;
-  const days = Object.fromEntries(f.report.bands.map((b) => [b.id, dayOf(f, d.date, ui.model, b.id) ?? d]));
+  const closed = leadOf(d.date) < 2 && isRecent(b) && b.open === false;
+  const days = Object.fromEntries(f.report.bands.map(({ id }) => [id, dayOf(f, d.date, ui.model, id) ?? d]));
   const tile = (name, label, value, extra) => el('div', { class: 'tile' }, icon(name, 20), el('span', {}, label), el('b', {}, value), extra);
   return el('section', { class: 'card day', 'aria-label': longDay(d.date) },
     el('header', {},
       el('div', {}, el('p', { class: 'date' }, cap(leadOf(d.date) < 2 ? `${relDay(d.date)}, ${dayName(d.date)}` : longDay(d.date))),
         el('h2', {}, P.name), el('p', {}, d.reported ? `Según el parte de la estación. ${P.text}` : P.text)),
-      el('div', { class: 'score' }, chip(d.score), el('span', {}, levelName(d.score), d.score < 65 && ` por ${d.why}`))),
+      el('div', { class: 'score' }, chip(d.score), el('span', {}, closed ? 'Estación cerrada' : [levelName(d.score), d.score < 65 && `: ${d.why}`]))),
     profile({ bands: f.report.bands, days, band: ui.band, onBand: (band) => set({ band }) }),
     el('div', { class: 'tiles' },
       tile('copo', 'Nieve nueva', cm(d.snow)),

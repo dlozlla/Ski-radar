@@ -22,7 +22,7 @@ function resortCard(f, dates) {
   const best = bestOf(days.filter(Boolean));
   const sum = best ? `Mejor día: ${relDay(best.date).replace(/^el /, '')}, ${SNOW_TYPES[best.piste].name.toLowerCase()}` : f.pending ? 'En cola: llegará en unos minutos' : 'Sin previsión todavía';
   return el('button', { type: 'button', class: 'card resort', 'aria-current': f.resort.id === ui.resort && 'true', 'data-key': `resort-${f.id}`, onclick: () => { set({ resort: f.resort.id }); location.hash = 'prevision'; } },
-    el('span', { class: 'top' }, el('b', {}, f.resort.name), b && leadOf(b.date) > -2 && status(b), icon('abrir', 18)),
+    el('span', { class: 'top' }, el('b', {}, f.resort.name), status(b), icon('abrir', 18)),
     el('span', { class: 'note' }, sum),
     el('span', { class: 'cells' }, days.map((d, i) => (d ? chip(d.score, d === best && 'top-day', { 'aria-label': `${longDay(dates[i])}: ${d.score}` }) : el('span', { class: 'chip none' }, '–')))));
 }

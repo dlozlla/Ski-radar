@@ -61,9 +61,9 @@ test('el viento muy fuerte hunde la nota aunque haya nieve', () => {
 
 test('la nota dice qué es lo que más la baja', () => {
   const why = (depth, f) => run(depth, hours(1, () => f))[0].why;
-  assert.equal(why(120, { gust: 95 }), 'el viento');
-  assert.equal(why(15, {}), 'el poco espesor');
-  assert.equal(why(120, { T: 6, SW: 300 }), 'el tipo de nieve');
+  assert.equal(why(120, { gust: 95 }), 'mucho viento');
+  assert.equal(why(15, {}), 'poco espesor');
+  assert.equal(why(120, { T: 6, SW: 300 }), 'nieve húmeda');
 });
 
 test('calibrar deja el espesor del parte, por arriba y por abajo', () => {
