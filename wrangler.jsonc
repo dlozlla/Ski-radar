@@ -14,6 +14,10 @@
   // Base de datos D1. Sin "database_id", Cloudflare la crea en el primer despliegue.
   "d1_databases": [{ "binding": "DB" }],
 
+  // Contraseña de acceso. Solo se declara el nombre: el valor se pone en el panel de Cloudflare.
+  // Si falta, el despliegue falla y lo dice, en vez de publicar una app en la que no se puede entrar.
+  "secrets": { "required": ["APP_PASSWORD"] },
+
   // Cada minuto se hace, como mucho, una descarga pendiente (ver src/jobs.js).
   "triggers": { "crons": ["* * * * *"] },
 
