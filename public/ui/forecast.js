@@ -4,7 +4,7 @@ import { SNOW_TYPES, POWDER, PART_DAYS } from '../lib/conditions.js';
 import { TIERS } from '../lib/report.js';
 import { el, weekday, dayNum, dayName, longDay, relDay, when, num, span, cap, leadOf } from './dom.js';
 import { ui, app, set, tier, modelOf, daysOf, dayOf, firmDates, rangeOf, defaultDate, bestOf, levelName, lastBulletin } from './state.js';
-import { icon, skyIcon, star, signal, SKY_NAMES } from './icons.js';
+import { icon, skyIcon, star, moon, signal, SKY_NAMES } from './icons.js';
 import { profile } from './profile.js';
 import { bulletinBar } from './bulletin.js';
 import { chip, fold, isRecent } from './common.js';
@@ -18,7 +18,8 @@ export function forecastView(f) {
   return [
     bulletinBar(f),
     el('section', { class: 'card week' }, headline(f), strip(f, dates),
-      el('p', { class: 'note' }, `Nieve nueva y nota a ${num(f.report.bands.find((b) => b.id === ui.band).elevation)} m`, ui.model !== AUTO && [`, según ${modelOf().name}. `, el('a', { href: '#ajustes' }, 'Cambiar')])),
+      el('p', { class: 'note' }, `Nieve nueva y nota a ${num(f.report.bands.find((b) => b.id === ui.band).elevation)} m`, ui.model !== AUTO && [`, según ${modelOf().name}. `, el('a', { href: '#ajustes' }, 'Cambiar')],
+        dates.some((d) => dayOf(f, d)?.night) && el('span', { class: 'key' }, moon(), 'Nieva sobre todo de noche'))),
     el('div', { class: 'columns' },
       day ? dayCard(day, f) : el('section', { class: 'card' }, el('p', {}, `${modelOf().name} no llega al ${longDay(ui.date)}. Elige otro día u otro modelo.`)),
       el('div', {}, day && partsCard(day, f), day && offPiste(day), modelsCard(f), evolutionCard(f), trendCard(f))),
@@ -31,7 +32,7 @@ function headline(f) {
   const best = bestOf(days);
   if (!best) return null;
   if (best.score < 45) return el('p', { class: 'headline' }, el('b', {}, 'Semana floja'), `Ningún día pasa de ${best.score} sobre 100.`);
-  const why = [SNOW_TYPES[best.piste].name, best.snow >= 1 && `${cm(best.snow)} de nieve nueva`, SKY_NAMES[best.sky].toLowerCase()].filter(Boolean).join(', ');
+  const why = [SNOW_TYPES[best.piste].name, best.snow >= 1 && `${cm(best.snow)} de nieve nueva${best.night ? ' por la noche' : ''}`, SKY_NAMES[best.sky].toLowerCase()].filter(Boolean).join(', ');
   return el('button', { type: 'button', class: 'headline', 'data-key': 'best', onclick: () => set({ date: best.date }) },
     el('span', { class: 'label' }, star(), 'Mejor día'), el('b', {}, cap(relDay(best.date).replace(/^el /, ''))), el('span', {}, why));
 }
@@ -44,11 +45,11 @@ function strip(f, dates) {
   return el('div', { class: 'strip', role: 'group', 'aria-label': 'Próximos días' }, dates.map((date, i) => {
     const d = days[i];
     const name = leadOf(date) === 0 ? 'Hoy' : cap(weekday(date));
-    const label = d ? `${longDay(date)}: nota ${d.score}, ${levelName(d.score).toLowerCase()}. ${SKY_NAMES[d.sky]}, ${cm(d.snow)} de nieve nueva` : `${longDay(date)}: sin datos de este modelo`;
+    const label = d ? `${longDay(date)}: nota ${d.score}, ${levelName(d.score).toLowerCase()}. ${SKY_NAMES[d.sky]}, ${cm(d.snow)} de nieve nueva${d.night ? ', sobre todo de noche' : ''}` : `${longDay(date)}: sin datos de este modelo`;
     return el('button', { type: 'button', class: 'col', 'aria-pressed': String(date === ui.date), 'aria-label': label, 'data-key': date, onclick: () => set({ date }) },
       el('span', { class: 'dow' }, name), el('b', {}, dayNum(date)),
       d ? [skyIcon(d.sky, 30),
-        el('span', { class: 'snowfall' }, d.snow >= 0.5 && [el('span', {}, cm(d.snow)), el('i', { style: `height:${Math.max(3, (d.snow / max) * 34)}px` })]),
+        el('span', { class: 'snowfall' }, d.snow >= 0.5 && [d.night && moon(), el('span', {}, cm(d.snow)), el('i', { style: `height:${Math.max(3, (d.snow / max) * 34)}px` })]),
         chip(d.score, d === best && 'top-day')]
         : el('span', { class: 'none' }, '–'));
   }));
@@ -68,7 +69,7 @@ function dayCard(d, f) {
       el('div', { class: 'score' }, chip(d.score), el('span', {}, closed ? 'Estación cerrada' : [levelName(d.score), d.score < 65 && `: ${d.why}`]))),
     profile({ bands: f.report.bands, days, band: ui.band, onBand: (band) => set({ band }) }),
     el('div', { class: 'tiles' },
-      tile('copo', 'Nieve nueva', cm(d.snow)),
+      tile('copo', 'Nieve nueva', cm(d.snow), d.night && el('small', {}, 'Sobre todo de noche')),
       tile('viento', d.gustKnown ? 'Rachas' : 'Rachas (estimadas)', `${d.gust} km/h`),
       tile('huellas', 'Fuera de pista', SNOW_TYPES[d.off].name),
       tile('brillo', 'Nieve virgen', POWDER[d.powder.level], el('span', { class: 'dots', 'aria-hidden': 'true' }, [1, 2, 3].map((i) => el('i', { class: i <= d.powder.level && 'on' }))))),

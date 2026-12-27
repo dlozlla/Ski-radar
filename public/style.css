@@ -86,8 +86,9 @@ h1 .line { transform: rotate(90deg); color: var(--ink-2); pointer-events: none; 
 .col { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; min-width: 0; padding: 8px 0; border-radius: 14px; background: none; color: var(--ink); }
 .col[aria-pressed=true] { background: var(--wash); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .col .dow { font-size: 13px; color: var(--ink-2); line-height: 1; } .col > b { font-size: 17px; line-height: 1; }
-.snowfall { height: 50px; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; font-size: 12px; white-space: nowrap; border-bottom: 1px solid var(--axis); margin-bottom: 4px; }
+.snowfall { height: 62px; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; font-size: 12px; white-space: nowrap; border-bottom: 1px solid var(--axis); margin-bottom: 4px; }
 .snowfall i { width: 20px; background: var(--s1); border-radius: 4px 4px 0 0; }
+.key { display: flex; align-items: center; gap: 6px; }
 .col .none { grid-row: span 3; padding: 40px 0; color: var(--ink-2); }
 
 .day header, .bulletin header { display: flex; justify-content: space-between; gap: 12px; }
@@ -108,7 +109,7 @@ h1 .line { transform: rotate(90deg); color: var(--ink-2); pointer-events: none; 
 .pin[aria-pressed=true] { background: #2370cd; color: #fff; } .pin[aria-pressed=true]::after { border-top-color: #2370cd; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tile { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--page); position: relative; }
-.tile .line { color: var(--accent); } .tile > span { font-size: 13px; color: var(--ink-2); } .tile b { grid-column: 1 / -1; font-size: 18px; line-height: 1.2; }
+.tile .line { color: var(--accent); } .tile > span { font-size: 13px; color: var(--ink-2); } .tile b { grid-column: 1 / -1; font-size: 18px; line-height: 1.2; } .tile small { grid-column: 1 / -1; line-height: 1.2; }
 .dots { position: absolute; right: 12px; bottom: 14px; display: flex; gap: 4px; } .dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--axis); } .dots .on { background: var(--s1); }
 .alerts { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 6px; font-size: 14px; }
 .alerts li { display: flex; gap: 8px; } .alerts .line { color: var(--ink-2); }

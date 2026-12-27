@@ -45,6 +45,7 @@ const LINES = {
 };
 export const icon = (name, size = 24) => el('svg', { viewBox: '0 0 24 24', width: size, height: size, class: 'line', 'aria-hidden': 'true' }, path(LINES[name]));
 export const star = (size = 14) => el('svg', { viewBox: '0 0 24 24', width: size, height: size, class: 'star', 'aria-hidden': 'true' }, path('m12 2.5 2.9 6.2 6.8.8-5 4.7 1.3 6.7-6-3.3-6 3.3 1.3-6.7-5-4.7 6.8-.8z'));
+export const moon = (size = 11) => el('svg', { viewBox: '7 7 18 18', width: size, height: size, class: 'sky', 'aria-hidden': 'true' }, DRAW.luna());
 /** Barras de cobertura para la fiabilidad: baja, media o alta. */
 export function signal(level) {
   const on = { baja: 1, media: 2, alta: 3 }[level];

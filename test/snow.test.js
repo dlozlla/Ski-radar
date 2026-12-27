@@ -142,9 +142,11 @@ test('la nieve de cada jornada va de cierre a cierre y coincide con la suma de s
   const ds = runWith({}, hours(3, (i) => ({ P: i >= 20 && i < 28 ? 2 : 0 })));
   assert.equal(ds[0].snow, 0);
   assert.ok(ds[1].snow > 15);
-  assert.equal(ds[1].sky, 'sol');
+  assert.deepEqual([ds[1].sky, ds[1].night], ['sol', true]); // sol y mucha nieve nueva: se explica
   assert.ok(Math.abs(ds[1].snow - ds[1].parts.reduce((s, p) => s + p.snow, 0)) < 0.2);
-  assert.equal(ds[2].snow, 0);
+  assert.deepEqual([ds[2].snow, ds[2].night], [0, false]);
+  const byDay = runWith({}, hours(2, (i) => ({ P: i >= 32 && i < 42 ? 2 : 0 })))[1]; // de 8 a 18 h
+  assert.deepEqual([byDay.sky, byDay.night], ['nevada', false]);
 });
 
 test('lo apuntado a mano manda sobre el parte automático y este completa lo que falta', () => {
