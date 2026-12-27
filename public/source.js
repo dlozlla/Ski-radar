@@ -6,6 +6,7 @@ import { demoWeather } from './lib/demo.js';
 
 const FRESH_MS = 7 * 3600e3;
 const MAX_COMPARE = 7;
+const BURST = 5; // estaciones que se piden de golpe; el resto espera al reloj para no agotar el cupo por minuto
 export class LoginNeeded extends Error {}
 
 const yesterdayOf = (day) => new Date(Date.parse(`${day}T12:00Z`) - 864e5).toISOString().slice(0, 10);
@@ -33,25 +34,29 @@ export const remote = {
 
   async load() {
     const list = await this.call('state');
+    let direct = BURST;
     return Promise.all(list.map(async (f) => {
       const resort = resortById(f.id);
-      const out = { ...f, resort, report: null, live: false };
-      try { Object.assign(out, await this.current(resort, f)); } catch (e) { if (e instanceof LoginNeeded) throw e; out.error ??= e.message; }
+      const out = { ...f, resort, report: null, live: false, pending: false };
+      const stale = !f.captures[0] || Date.now() - Date.parse(f.captures[0].fetchedAt) > FRESH_MS;
+      const mayAsk = !stale || direct-- > 0;
+      if (!f.captures[0] && !mayAsk) return { ...out, pending: true };
+      try { Object.assign(out, await this.current(resort, f, stale && mayAsk)); } catch (e) { if (e instanceof LoginNeeded) throw e; out.error ??= e.message; }
       return out;
     }));
   },
-  /** Usa la última captura. Si falta o es vieja, pregunta a Open-Meteo directamente desde el navegador. */
-  async current(resort, f) {
+  /** Usa la última captura. Si falta o es vieja (`ask`), pregunta a Open-Meteo directamente desde el navegador. */
+  async current(resort, f, ask) {
     const direct = (kind) => getJson(weatherUrl(resort, kind));
     const latest = f.captures[0];
     let forecast; let fetchedAt; let live = false;
-    if (!latest || Date.now() - Date.parse(latest.fetchedAt) > FRESH_MS) {
+    if (ask) {
       try { forecast = await direct('forecast'); fetchedAt = new Date().toISOString(); live = true; } catch (e) { if (!latest) throw e; }
     }
     if (!forecast) { forecast = await this.call(`captures/${latest.id}`); fetchedAt = latest.fetchedAt; }
 
     const today = forecast[0].hourly.time[0].slice(0, 10);
-    let history = f.historyAt && await this.call(`history/${f.id}`);
+    let history = f.historyAt && await this.call(`history/${f.id}?v=${encodeURIComponent(f.historyAt)}`);
     if (!history || historyEnd(history) < yesterdayOf(today)) {
       try { history = await direct('history'); } catch (e) { if (!history) throw e; }
     }
@@ -65,7 +70,7 @@ export const remote = {
 
   async follow(ids) {
     await this.call('followed', 'POST', { ids });
-    await Promise.all(ids.map((id) => this.refresh(id)));
+    await Promise.all(ids.slice(0, BURST).map((id) => this.refresh(id)));
   },
   unfollow(id) { return this.call(`followed/${id}`, 'DELETE'); },
   refresh(id) { return Promise.all(['history', 'forecast'].map((kind) => this.call(`followed/${id}/refresh`, 'POST', { kind }))); },

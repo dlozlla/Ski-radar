@@ -98,3 +98,5 @@ menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 0
 .actions { display: flex; gap: 8px; }
 #login { max-width: 360px; margin: 10vh auto; }
 #login label { display: block; margin: 14px 0; } #login input { display: block; width: 100%; margin-top: 4px; }
+#options fieldset { margin: 0 0 18px; } #options legend { font-weight: 650; padding: 0; }
+button.link { background: none; color: var(--accent); padding: 0; min-height: 32px; font-size: 14px; }

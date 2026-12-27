@@ -57,7 +57,8 @@ async function api(req, env, url) {
     case 'GET state': return json(await state(db));
     // Una captura nunca cambia: el navegador puede guardarla
     case 'GET captures/:id': return raw(await db.captureBody(Number(id) || 0), 'private, max-age=1209600, immutable');
-    case 'GET history/:id': return raw(await db.historyBody(id));
+    // La dirección incluye la fecha del historial, así que también se puede guardar un día
+    case 'GET history/:id': return raw(await db.historyBody(id), 'private, max-age=86400');
     case 'POST followed': {
       const { ids } = await readJson(req);
       if (!Array.isArray(ids) || !ids.length || ids.length > 50 || !ids.every((x) => resortById(x))) throw new HttpError(400, 'Estación desconocida');

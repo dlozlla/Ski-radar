@@ -4,6 +4,8 @@ Sigue una o varias estaciones de esquí y estima, para los próximos 15 días, l
 
 Funciona en el plan gratuito de Cloudflare. **[Guía: qué es cada pieza y cómo desplegarla](docs/cloudflare.md)**.
 
+El catálogo incluye 42 estaciones: Cordillera Cantábrica y Galicia, Pirineo aragonés y catalán, Andorra, Sierra Nevada, Los 3 Valles y Dolomitas.
+
 ## En local
 
 Necesita Node.js 22.13 o posterior.

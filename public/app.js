@@ -1,6 +1,6 @@
 import { MODELS } from './lib/models.js';
 import { SNOW_TYPES, POWDER } from './lib/conditions.js';
-import { RESORTS, todayLocal } from './lib/resorts.js';
+import { RESORTS, AREAS, todayLocal } from './lib/resorts.js';
 import { remote, demo, LoginNeeded } from './source.js';
 
 const source = new URLSearchParams(location.search).has('demo') ? demo : remote;
@@ -114,7 +114,7 @@ function renderDetail() {
       el('button', { type: 'button', class: 'ghost', onclick: () => act('Actualizando…', () => source.refresh(f.id)) }, 'Actualizar'),
       el('button', { type: 'button', class: 'ghost', onclick: () => confirm(`¿Dejar de seguir ${resort.name}?`) && act('', () => source.unfollow(f.id)) }, 'Dejar de seguir')));
   const error = f.error && el('p', { class: 'error' }, `La última descarga del servidor ha fallado: ${f.error}. ${f.live ? 'Tu navegador ha pedido los datos por su cuenta, pero esta consulta no queda guardada en el seguimiento.' : report ? 'Se muestran los últimos datos guardados.' : 'Se reintentará dentro de una hora.'}`);
-  if (!report) { box.replaceChildren(head, error || el('p', { class: 'muted' }, 'Aún no hay previsión para esta estación.')); return; }
+  if (!report) { box.replaceChildren(head, error || el('p', { class: 'muted' }, f.pending ? 'En cola: su primera previsión se descargará en los próximos minutos.' : 'Aún no hay previsión para esta estación.')); return; }
 
   const days = daysOf(f);
   const day = days.find((d) => d.date === ui.date);
@@ -290,7 +290,14 @@ $('#logout').addEventListener('click', async () => { try { await source.logout()
 $('#model').addEventListener('change', (e) => set({ model: e.target.value }));
 $('#add').addEventListener('click', () => {
   const free = RESORTS.filter((r) => !followed.some((f) => f.id === r.id));
-  $('#options').replaceChildren(...(free.length ? free.map((r) => el('label', {}, el('input', { type: 'checkbox', value: r.id }), el('span', {}, r.name, el('span', { class: 'muted' }, ` ${r.region}`)))) : [el('p', {}, 'Ya sigues todas las estaciones del catálogo.')]));
+  const group = (area) => {
+    const list = free.filter((r) => r.area === area);
+    const boxes = list.map((r) => el('input', { type: 'checkbox', value: r.id }));
+    return list.length > 0 && el('fieldset', {}, el('legend', {}, area),
+      list.length > 1 && el('button', { type: 'button', class: 'link', onclick: () => { const on = !boxes.every((b) => b.checked); boxes.forEach((b) => { b.checked = on; }); } }, 'Marcar todas'),
+      list.map((r, i) => el('label', {}, boxes[i], el('span', {}, r.name, r.region !== area && el('span', { class: 'muted' }, ` ${r.region}`)))));
+  };
+  $('#options').replaceChildren(...(free.length ? AREAS.map(group).filter(Boolean) : [el('p', {}, 'Ya sigues todas las estaciones del catálogo.')]));
   $('#picker').returnValue = ''; $('#picker').showModal();
 });
 $('#picker').addEventListener('close', () => {
@@ -298,10 +305,13 @@ $('#picker').addEventListener('close', () => {
   if ($('#picker').returnValue === 'ok' && ids.length) { ui.resort = ids[0]; act('Descargando previsiones…', () => source.follow(ids)); }
 });
 
+let retry;
 async function load() {
   followed = await source.load();
   compared.clear();
   render();
+  clearTimeout(retry);
+  if (followed.some((f) => f.pending)) retry = setTimeout(refreshScreen, 2 * 60e3);
 }
 async function start() {
   $('#status').textContent = 'Cargando…';
@@ -311,4 +321,8 @@ $('#demo').hidden = !source.demo;
 $('#model').append(...MODELS.map((m) => el('option', { value: m.id }, m.name)));
 start();
 // Refresca la pantalla sin interrumpir a quien esté rellenando el parte
-setInterval(() => { if (!document.hidden && !$('main').hidden && !document.activeElement?.closest('form')) load().catch(() => {}); }, 30 * 60e3);
+function refreshScreen() {
+  if (!document.hidden && !$('main').hidden && !document.activeElement?.closest('form')) load().catch(() => {});
+  else if (followed.some((f) => f.pending)) retry = setTimeout(refreshScreen, 2 * 60e3);
+}
+setInterval(refreshScreen, 30 * 60e3);

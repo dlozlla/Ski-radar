@@ -2,7 +2,7 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { nextJob } from '../src/jobs.js';
 import { parseHourly } from '../public/lib/openmeteo.js';
-import { todayLocal } from '../public/lib/resorts.js';
+import { RESORTS, todayLocal } from '../public/lib/resorts.js';
 import worker from '../src/worker.js';
 import { remote, LoginNeeded } from '../public/source.js';
 import { stubBody } from './helpers/openmeteo-stub.js';
@@ -127,4 +127,32 @@ test('los modelos con menos alcance se recortan donde acaban sus datos', () => {
   const hs = parseHourly({ time: ['a', 'b', 'c'], temperature_2m_x: [1, 2, null], precipitation_x: [0, 0, null] }, '_x');
   assert.equal(hs.length, 2);
   assert.equal(hs[0].gust, null);
+});
+
+test('al seguir muchas estaciones solo se piden cinco de golpe; el reloj trae el resto', async () => {
+  await remote.login(PASSWORD);
+  await remote.follow(RESORTS.map((r) => r.id));
+  const list = await remote.load();
+  assert.equal(list.length, RESORTS.length);
+  assert.equal(list.filter((f) => f.report).length, 10); // 5 del servidor y 5 del navegador
+  assert.equal(list.filter((f) => f.pending).length, RESORTS.length - 10);
+});
+
+test('se conservan 36 h completas y luego una captura por día, sin tocar otras estaciones', async () => {
+  const { openDb } = await import('../src/db.js');
+  const db = await openDb(env.DB);
+  const end = Date.parse('2027-01-20T12:00:00Z');
+  await db.saveWeather('astun', 'forecast', new Date(end - 20 * 864e5).toISOString(), '[]');
+  for (let h = 15 * 24; h >= 0; h -= 6) await db.saveWeather('san-isidro', 'forecast', new Date(end - h * 3600e3).toISOString(), '[]');
+  const all = await db.captures();
+  const own = all.filter((c) => c.resort === 'san-isidro').map((c) => c.fetched_at);
+  assert.equal(all.length - own.length, 1);
+  assert.equal(own.filter((t) => t >= '2027-01-19T00:00').length, 7);
+  assert.deepEqual([...new Set(own.map((t) => t.slice(0, 10)))].length, 9);
+  assert.ok(own.length <= 15, String(own.length));
+});
+
+test('el catálogo es coherente', () => {
+  assert.equal(new Set(RESORTS.map((r) => r.id)).size, RESORTS.length);
+  for (const r of RESORTS) assert.ok(r.top > r.base && r.lat > 36 && r.lat < 47 && r.lon > -8 && r.lon < 13, r.id);
 });

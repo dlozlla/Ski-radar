@@ -1,5 +1,5 @@
 // Acceso a D1, la base de datos SQLite de Cloudflare.
-const KEEP_DAYS = 14;
+const KEEP_DAYS = 8;
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS followed (
@@ -37,11 +37,14 @@ export async function openDb(d1) {
     captureBody: (id) => q('SELECT body FROM captures WHERE id = ?', id).first('body'),
     historyBody: (resort) => q('SELECT body FROM history WHERE resort = ?', resort).first('body'),
     // `kind` solo vale "forecast" o "history": nunca llega aquí texto del usuario
-    saveWeather: (resort, kind, at, body) => d1.batch([
+    saveWeather: (resort, kind, at, body, before = (h) => new Date(Date.parse(at) - h * 3600e3).toISOString()) => d1.batch([
       kind === 'history'
         ? q('INSERT OR REPLACE INTO history VALUES (?, ?)', resort, body)
         : q('INSERT INTO captures (resort, fetched_at, body) VALUES (?, ?, ?)', resort, at, body),
-      q('DELETE FROM captures WHERE fetched_at < ?', new Date(Date.parse(at) - KEEP_DAYS * 864e5).toISOString()),
+      // Guarda todas las de las últimas 36 h y, de antes, solo la última de cada día (hora de invierno)
+      q('DELETE FROM captures WHERE resort = ? AND fetched_at < ?', resort, before(KEEP_DAYS * 24)),
+      q(`DELETE FROM captures WHERE resort = ?1 AND fetched_at < ?2 AND id NOT IN (
+        SELECT id FROM (SELECT id, max(fetched_at) FROM captures WHERE resort = ?1 GROUP BY date(fetched_at, '+1 hour')))`, resort, before(36)),
       q(`UPDATE followed SET ${kind}_at = ?, ${kind}_tried_at = ?, ${kind}_error = NULL WHERE resort = ?`, at, at, resort),
     ]),
     saveError: (resort, kind, at, msg) => q(`UPDATE followed SET ${kind}_tried_at = ?, ${kind}_error = ? WHERE resort = ?`, at, msg, resort).run(),

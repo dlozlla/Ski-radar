@@ -3,7 +3,7 @@
 ## Cómo encajan las piezas
 
 ```
-                 cada 10 min
+                 cada minuto
  Cron Trigger ───────────────► Worker ──── descarga ────► Open-Meteo
                                  │ ▲                          ▲
                           guarda ▼ │ lee                      │ plan B, si la
@@ -25,10 +25,10 @@ Un programa que no vive en un servidor fijo: Cloudflare lo arranca cuando hace f
 El plan gratuito da **10 ms de CPU por ejecución**. Esperar a la red no cuenta, pero interpretar los datos y simular la nieve sí, y no cabría. Por eso el Worker guarda la respuesta de Open-Meteo como texto y el cálculo lo hace tu navegador.
 
 ### Cron Trigger
-El reloj. Está en `wrangler.jsonc`: `*/10 * * * *` significa «cada 10 minutos». Cada vez se hace como mucho **una** descarga, la más atrasada (`src/jobs.js`). La previsión de cada estación se renueva cada 6 horas y el historial de nieve cada 24. Son 5 descargas al día por estación, así que hay sitio para unas 28 estaciones.
+El reloj. Está en `wrangler.jsonc`: `* * * * *` significa «cada minuto». Cada vez se hace como mucho **una** descarga, la más atrasada (`src/jobs.js`). La previsión de cada estación se renueva cada 6 horas y el historial de nieve cada 24. Son 5 descargas al día por estación. Si añades muchas a la vez, las cinco primeras se descargan al momento y el resto hace cola, a unos 2 minutos cada una.
 
 ### D1 (`src/db.js`)
-SQLite gestionado por Cloudflare. Guarda las estaciones que sigues, las capturas de los últimos 14 días y los partes que apuntas. El Worker la recibe como `env.DB`: esa conexión se llama *binding* y evita tener direcciones o claves en el código.
+SQLite gestionado por Cloudflare. Guarda las estaciones que sigues, las capturas de los últimos 8 días (todas las recientes y una diaria de las anteriores) y los partes que apuntas. El Worker la recibe como `env.DB`: esa conexión se llama *binding* y evita tener direcciones o claves en el código.
 
 Las tablas se crean solas en el primer uso. En proyectos mayores se usan *migraciones*, archivos SQL numerados.
 
@@ -52,7 +52,7 @@ Los nombres del panel pueden variar un poco.
 4. Despliega. En este paso se crean el Worker, la base de datos y la tarea programada.
 5. En el Worker, abre **Settings → Variables and Secrets → Add**. Tipo **Secret**, nombre `APP_PASSWORD` y una contraseña larga, de 16 caracteres o más, que no uses en otro sitio. Pulsa **Deploy**.
 6. Abre la dirección `https://ski-radar.<tu-subdominio>.workers.dev` y entra.
-7. San Isidro puede tardar unos 20 minutos en tener sus dos primeras descargas. Con **Actualizar** las pides al momento.
+7. San Isidro tendrá sus primeras descargas en unos minutos. Con **Actualizar** las pides al momento.
 
 En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**.
 
@@ -71,6 +71,15 @@ En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**.
 | «Exceeded CPU time limit» en los logs | El Worker ha pasado de 10 ms: hay que revisar `src/jobs.js` |
 | El despliegue falla al crear D1 | El token del despliegue puede no tener permiso de edición de D1. Se añade en **My Profile → API Tokens** |
 
-## Límites gratuitos
+## Límites gratuitos: cuántas estaciones caben
 
-Consultados en diciembre de 2026: [Workers](https://developers.cloudflare.com/workers/platform/limits/), 100.000 peticiones al día y 5 tareas programadas; [D1](https://developers.cloudflare.com/d1/platform/limits/), 500 MB por base de datos. Cada captura ocupa unos 0,25 MB, así que cada estación necesita unos 14 MB.
+Solo cuentan las estaciones **distintas que alguien sigue**, no las del catálogo. Consultado en diciembre de 2026:
+
+| Límite | Gasto por estación | Caben |
+|---|---|---|
+| Open-Meteo: [10.000 llamadas al día](https://open-meteo.com/en/pricing) | Unas 80 (estimación: cuentan variables, días y altitudes) | Unas 120 |
+| [D1](https://developers.cloudflare.com/d1/platform/limits/): 500 MB por base de datos | Unos 4 MB | Unas 120 |
+| Reloj: 1.440 ejecuciones al día | 5 | 288 |
+| [Workers](https://developers.cloudflare.com/workers/platform/limits/): 100.000 peticiones al día | 5, más las visitas | De sobra |
+
+Si algún día hicieran falta más, lo primero sería renovar las previsiones cada 12 horas en `src/jobs.js`.
