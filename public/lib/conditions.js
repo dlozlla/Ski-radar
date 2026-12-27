@@ -2,7 +2,7 @@
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
-const round = (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d;
+const round = (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d + 0; // el + 0 evita «-0»
 
 export const SNOW_TYPES = {
   polvo: { name: 'Polvo', quality: 95, text: 'Nieve recién caída, seca y ligera.' },
@@ -60,8 +60,9 @@ function sky(day, c) {
   if (c.snowDay >= 10) return 'nevada';
   if (c.snowDay >= 1) return 'nieve_debil';
   const known = day.filter((r) => r.cloud != null);
-  const cloud = known.length ? sum(known, (r) => r.cloud) / known.length : 50;
   if (c.lowCloud >= 85) return 'niebla';
+  if (!known.length) return 'sin_dato';
+  const cloud = sum(known, (r) => r.cloud) / known.length;
   return cloud >= 75 ? 'nublado' : cloud >= 35 ? 'intervalos' : 'sol';
 }
 
@@ -102,7 +103,8 @@ export function summarizeDays(records, from) {
   for (const [date, ids] of index) {
     const day = ids.map((i) => records[i]);
     const win = day.filter((r) => { const h = +r.time.slice(11, 13); return h >= 9 && h <= 16; });
-    if (win.length < 8) continue; // el modelo no cubre la jornada
+    // Solo días con datos completos: nunca se rellena lo que el modelo no da (22 h por el cambio de hora)
+    if (win.length < 8 || day.length < 22 || !day.every((r) => r.known)) continue;
     const i10 = ids.find((i) => records[i].time.endsWith('T10:00'));
     const at = records[i10];
     const before = (h) => records.slice(Math.max(0, i10 - h), i10);
@@ -120,6 +122,7 @@ export function summarizeDays(records, from) {
       wind: sum(win, (r) => r.wind) / win.length,
       lowCloud: lows.length ? sum(lows, (r) => r.low) / lows.length : 0,
       // Una buena nevada en las últimas 24 h tapa lo que hizo el viento antes
+      gustKnown: win.some((r) => r.gustKnown), sunKnown: win.some((r) => r.sun),
       windHours: before(at.f24 >= 8 ? 24 : 48).filter((r) => r.gust >= 45 && r.T < 1 && r.f72 > 3).length,
     };
     // Nieve suelta esquiable: la de las últimas 24 h y la que cae antes de media jornada
@@ -131,7 +134,7 @@ export function summarizeDays(records, from) {
       date,
       sky: sky(win, c),
       tMin: round(Math.min(...day.map((r) => r.T))), tMax: round(Math.max(...day.map((r) => r.T))),
-      wind: round(c.wind), gust: round(c.gust), rain: round(sum(day, (r) => r.rain), 1),
+      wind: round(c.wind), gust: round(c.gust), gustKnown: c.gustKnown, rain: round(sum(day, (r) => r.rain), 1),
       snow: round(c.snowDay, 1), fresh24: round(c.f24), fresh72: round(c.f72), depth: round(c.depth),
       piste, off, powder, score: score(c, piste),
       notes: notes(c),
@@ -142,6 +145,8 @@ export function summarizeDays(records, from) {
 
 function notes(c) {
   const n = [];
+  if (!c.gustKnown) n.push('Este modelo no da rachas: están estimadas a partir del viento medio.');
+  if (!c.sunKnown) n.push('Este modelo no da radiación solar: la fusión puede quedarse corta.');
   if (c.gust >= 70) n.push(`Rachas de ${round(c.gust)} km/h: es probable que cierren remontes.`);
   else if (c.gust >= 55) n.push(`Rachas de ${round(c.gust)} km/h: puede haber remontes cerrados en la parte alta.`);
   if (c.lowCloud >= 85) n.push('Nube baja: mala visibilidad.');

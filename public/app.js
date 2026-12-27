@@ -1,5 +1,6 @@
 import { MODELS } from './lib/models.js';
 import { SNOW_TYPES, POWDER } from './lib/conditions.js';
+import { TIERS, tierOf } from './lib/report.js';
 import { RESORTS, AREAS, todayLocal } from './lib/resorts.js';
 import { remote, demo, LoginNeeded } from './source.js';
 
@@ -19,7 +20,7 @@ function el(tag, props = {}, ...kids) {
 }
 const SKY = {
   sol: ['☀️', 'Despejado'], intervalos: ['⛅', 'Intervalos nubosos'], nublado: ['☁️', 'Nublado'], niebla: ['🌫️', 'Nube baja o niebla'],
-  nieve_debil: ['🌨️', 'Nieve débil'], nevada: ['❄️', 'Nevada'], ventisca: ['🌬️', 'Ventisca'], lluvia: ['🌧️', 'Lluvia'], mixto: ['🌧️', 'Lluvia y nieve'],
+  nieve_debil: ['🌨️', 'Nieve débil'], nevada: ['❄️', 'Nevada'], ventisca: ['🌬️', 'Ventisca'], lluvia: ['🌧️', 'Lluvia'], sin_dato: ['', 'Sin dato de nubes'], mixto: ['🌧️', 'Lluvia y nieve'],
 };
 const LEVELS = [[80, 'Excelente'], [65, 'Buena'], [45, 'Aceptable'], [25, 'Floja'], [0, 'Mala']];
 const levelOf = (s) => LEVELS.findIndex(([m]) => s >= m);
@@ -37,13 +38,22 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 let followed = [];
 const saved = (() => { try { return JSON.parse(localStorage.getItem('ski-radar')) ?? {}; } catch { return {}; } })();
-const ui = { model: 'best_match', band: 'media', resort: null, date: null, ...saved, date: null };
-const persist = () => { try { localStorage.setItem('ski-radar', JSON.stringify({ model: ui.model, band: ui.band, resort: ui.resort })); } catch { /* sin almacenamiento */ } };
+const ui = { model: 'best_match', band: 'media', long: false, resort: null, date: null, ...saved, date: null };
+const persist = () => { try { localStorage.setItem('ski-radar', JSON.stringify({ model: ui.model, band: ui.band, long: ui.long, resort: ui.resort })); } catch { /* sin almacenamiento */ } };
 
 const modelName = (id) => MODELS.find((m) => m.id === id).name;
 const snow = (k) => SNOW_TYPES[k];
-// Una captura de anoche empieza ayer: se ocultan los días ya pasados
-const daysOf = (f, model = ui.model, band = ui.band) => { const today = todayLocal(); return (f?.report?.models[model]?.[band] ?? []).filter((d) => d.date >= today); };
+const leadOf = (date) => Math.round((utc(date) - utc(todayLocal())) / 864e5);
+const tier = (date) => tierOf(leadOf(date));
+const horizon = () => TIERS[ui.long ? 2 : 1].days;
+// Una captura de anoche empieza ayer: se ocultan los días ya pasados y los que quedan fuera del plazo elegido
+const daysOf = (f, model = ui.model, band = ui.band) => (f?.report?.models[model]?.[band] ?? []).filter((d) => leadOf(d.date) >= 0 && leadOf(d.date) < horizon());
+/** Mínimo y máximo entre los modelos que llegan a ese día, incluido el elegido. */
+function rangeOf(f, date, key) {
+  const v = MODELS.map((m) => daysOf(f, m.id).find((d) => d.date === date)?.[key]).filter((x) => x != null);
+  return [Math.round(Math.min(...v)), Math.round(Math.max(...v))]; // sin decimales: no hay tanta precisión
+}
+const span = ([a, b], unit = '') => `${a === b ? num(a) : `${num(a)}–${num(b)}`}${unit}`;
 const current = () => followed.find((f) => f.resort.id === ui.resort);
 
 function set(change) { Object.assign(ui, change); persist(); render(); }
@@ -66,6 +76,7 @@ function render() {
   const m = MODELS.find((x) => x.id === ui.model) ?? MODELS[0];
   ui.model = m.id;
   $('#model').value = m.id;
+  $('#long').checked = ui.long;
   $('#model-note').textContent = `${m.org}. ${m.note}`;
   $('#bands').replaceChildren(...['base', 'media', 'cima'].map((b) => el('button', { type: 'button', 'aria-pressed': String(ui.band === b), onclick: () => set({ band: b }) }, cap(b))));
   renderRadar();
@@ -86,21 +97,25 @@ function renderRadar() {
       dates.map((date) => {
         const d = days.find((x) => x.date === date);
         if (!d) return el('td', {}, el('span', { class: 'none', title: 'Sin datos de este modelo' }, '–'));
-        const tip = [[null, d.score, 'nota'], [null, snow(d.piste).name, 'en pista'], [null, `${num(d.snow)} cm`, 'nieve nueva']];
+        const t = tier(date);
+        const mark = t ? span(rangeOf(f, date, 'score')) : String(d.score);
+        const tip = [[null, mark, t ? 'nota según el modelo' : 'nota'], [null, snow(d.piste).name, 'en pista'], [null, t ? span(rangeOf(f, date, 'snow'), ' cm') : `${num(d.snow)} cm`, 'nieve nueva']];
         return el('td', {}, el('button', {
-          type: 'button', class: `cell ${q(d.score)}`, 'aria-pressed': String(f.resort.id === ui.resort && date === ui.date),
-          'aria-label': `${f.resort.name}, ${longDay(date)}: nota ${d.score}, ${LEVELS[levelOf(d.score)][1]}`,
+          type: 'button', class: `cell ${t ? 'range' : q(d.score)}`, 'aria-pressed': String(f.resort.id === ui.resort && date === ui.date),
+          'aria-label': `${f.resort.name}, ${longDay(date)}: ${t ? `${TIERS[t].name.toLowerCase()}, nota ${mark}` : `nota ${mark}, ${LEVELS[levelOf(d.score)][1]}`}`,
           onclick: () => set({ resort: f.resort.id, date }), ...hover(() => [shortDay(date), tip]),
-        }, String(d.score)));
+        }, mark));
       }));
   };
   if (!dates.includes(ui.date)) ui.date = dates[0] ?? null;
   box.replaceChildren(el('div', { class: 'panel' },
-    el('h3', {}, 'Nota de esquí de los próximos 15 días, de 0 a 100'),
+    el('h3', {}, `Nota de esquí de los próximos ${dates.length} días, de 0 a 100`),
     el('div', { class: 'scroll' }, el('table', { class: 'radar' },
-      el('thead', {}, el('tr', {}, el('th', {}, ''), dates.map((d) => el('th', { scope: 'col' }, weekday(d), el('br'), dayNum(d))))),
+      el('thead', {}, el('tr', {}, el('th', {}, ''), TIERS.map((x, i) => [x.name, dates.filter((d) => tier(d) === i).length]).filter(([, n]) => n).map(([name, n]) => el('th', { class: 'tier', scope: 'colgroup', colspan: n }, name))),
+        el('tr', {}, el('th', {}, ''), dates.map((d) => el('th', { scope: 'col' }, weekday(d), el('br'), dayNum(d))))),
       el('tbody', {}, followed.map(row)))),
-    el('div', { class: 'legend' }, LEVELS.map(([min, name], i) => el('span', {}, el('i', { class: `q${4 - i}` }), `${name} (${i ? `${min}–${LEVELS[i - 1][0] - 1}` : `${min} o más`})`)))));
+    el('div', { class: 'legend' }, LEVELS.map(([min, name], i) => el('span', {}, el('i', { class: `q${4 - i}` }), `${name} (${i ? `${min}–${LEVELS[i - 1][0] - 1}` : `${min} o más`})`))),
+    el('p', { class: 'muted' }, 'A partir del octavo día no hay detalle suficiente para dar una nota: se muestra la horquilla entre modelos.')));
 }
 
 function renderDetail() {
@@ -118,12 +133,13 @@ function renderDetail() {
 
   const days = daysOf(f);
   const day = days.find((d) => d.date === ui.date);
-  const best = days.length && days.reduce((a, b) => (b.score > a.score ? b : a));
-  const summary = best && el('p', {}, `Mejor día según ${modelName(ui.model)}: `, el('strong', {}, longDay(best.date)), `, nota ${best.score} con nieve ${snow(best.piste).name.toLowerCase()}. En ${days.length} días caerían ${num(Math.round(days.reduce((s, d) => s + d.snow, 0)))} cm a ${num(band.elevation)} m${days.length < 15 ? ` (este modelo no llega más allá)` : ''}.`);
+  const firm = days.filter((d) => tier(d.date) === 0);
+  const best = firm.length && firm.reduce((a, b) => (b.score > a.score ? b : a));
+  const summary = best && el('p', {}, `Mejor día de los próximos ${firm.length} según ${modelName(ui.model)}: `, el('strong', {}, longDay(best.date)), `, nota ${best.score} con nieve ${snow(best.piste).name.toLowerCase()}. En ese plazo caerían ${num(Math.round(firm.reduce((s, d) => s + d.snow, 0)))} cm a ${num(band.elevation)} m.${days.length < horizon() ? ` Este modelo solo llega a ${days.length} días.` : ''}`);
   box.replaceChildren(...[head, error, summary,
-    el('div', { class: 'panel day' }, day ? dayPanel(day, f) : el('p', {}, `${modelName(ui.model)} no llega al ${ui.date ? longDay(ui.date) : 'día elegido'}.`), modelsPanel(f)),
+    el('div', { class: 'panel day' }, day ? (tier(day.date) ? trendPanel(day, f) : dayPanel(day, f)) : el('p', {}, `${modelName(ui.model)} no llega al ${ui.date ? longDay(ui.date) : 'día elegido'}.`), modelsPanel(f)),
     el('section', { class: 'grid2' },
-      el('div', { class: 'panel' }, el('h3', {}, `Nieve nueva por día a ${num(band.elevation)} m (cm)`), snowChart(days)),
+      el('div', { class: 'panel' }, el('h3', {}, `Nieve nueva por día a ${num(band.elevation)} m (cm)`), snowChart(days), days.some((d) => tier(d.date)) && el('p', { class: 'muted' }, 'Más tenue: tendencia, a más de 7 días.')),
       el('div', { class: 'panel' }, el('h3', {}, 'Espesor estimado por altitud (cm)'), depthChart(f))),
     el('section', { class: 'panel' }, el('h3', {}, 'Día a día'), daysTable(days, f)),
     el('section', { class: 'grid2' }, evolutionPanel(f), obsPanel(f))].filter(Boolean));
@@ -145,8 +161,27 @@ function dayPanel(d, f) {
       item('Recién caída', `${d.fresh24} cm en 24 h`, `${d.fresh72} cm en 72 h, ya asentada, a las 10 h.`),
       item('Espesor', `${d.depth} cm`),
       item('Tiempo', `${icon} ${sky}`, `De ${d.tMin} a ${d.tMax} °C${d.rain >= 0.5 ? `, ${num(d.rain)} mm de lluvia` : ''}.`),
-      item('Viento', `${d.wind} km/h`, `Rachas de ${d.gust} km/h.`)),
+      item('Viento', `${d.wind} km/h`, `Rachas de ${d.gust} km/h${d.gustKnown ? '' : ' (estimadas)'}.`)),
     d.notes.length > 0 && el('ul', { class: 'notes' }, d.notes.map((n) => el('li', {}, n))));
+}
+
+/** Más allá de 7 días: solo horquillas y qué dicen los modelos, sin detalles que nadie puede saber. */
+function trendPanel(d, f) {
+  const t = tier(d.date);
+  const all = MODELS.filter((m) => m.id !== 'best_match').map((m) => daysOf(f, m.id).find((x) => x.date === d.date)).filter(Boolean);
+  const votes = Object.entries(all.reduce((v, x) => ({ ...v, [snow(x.piste).name]: (v[snow(x.piste).name] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
+  const item = (k, v) => [el('dt', {}, k), el('dd', {}, v)];
+  return el('div', {},
+    el('div', { class: 'head' }, el('div', { class: 'big range' }, span(rangeOf(f, d.date, 'score'))),
+      el('div', {}, el('h2', {}, cap(longDay(d.date))), el('div', {}, TIERS[t].name))),
+    el('p', { class: 'muted' }, t === 1
+      ? 'Sirve para saber si viene frío, calor o nieve, pero no para elegir el día.'
+      : 'Solo llegan dos modelos independientes, ECMWF y GFS, y con poco detalle. No decidas nada con esto.'),
+    el('dl', {},
+      item('Nieve nueva', span(rangeOf(f, d.date, 'snow'), ' cm')),
+      item('Espesor', span(rangeOf(f, d.date, 'depth'), ' cm')),
+      item('Temperatura', `mínimas de ${span(rangeOf(f, d.date, 'tMin')).replace('–', ' a ')} °C, máximas de ${span(rangeOf(f, d.date, 'tMax')).replace('–', ' a ')} °C`),
+      item('En pista', votes.map(([name, v]) => `${name} (${v} de ${all.length} modelos)`).join(', ') || 'Sin datos')));
 }
 
 function modelsPanel(f) {
@@ -168,12 +203,12 @@ function daysTable(days, f) {
   const heads = [['Día'], ['Nota', 1], ['Tiempo'], ['Temp.', 1], ['Rachas', 1], ['Nieve nueva', 1], ['Espesor', 1], ['En pista'], ['Fuera de pista'], ['Virgen'], ['Fiabilidad']];
   return el('div', { class: 'scroll' }, el('table', { class: 'data' },
     el('thead', {}, el('tr', {}, heads.map(([h, n]) => el('th', { class: n && 'n' }, h)))),
-    el('tbody', {}, days.map((d) => el('tr', { 'data-date': d.date, class: d.date === ui.date && 'sel', onclick: () => set({ date: d.date }) },
+    el('tbody', {}, days.map((d) => { const t = tier(d.date); const r = (k, u = '') => (t ? span(rangeOf(f, d.date, k), u) : `${num(d[k])}${u}`); return el('tr', { 'data-date': d.date, class: [d.date === ui.date && 'sel', t && 'soft'].filter(Boolean).join(' ') || null, onclick: () => set({ date: d.date }) },
       el('td', {}, el('button', { type: 'button' }, shortDay(d.date))),
-      el('td', { class: 'n' }, String(d.score)), el('td', {}, SKY[d.sky].join(' ')), el('td', { class: 'n' }, `${d.tMin} / ${d.tMax} °C`),
-      el('td', { class: 'n' }, `${d.gust} km/h`), el('td', { class: 'n' }, `${num(d.snow)} cm`), el('td', { class: 'n' }, `${d.depth} cm`),
-      el('td', {}, snow(d.piste).name), el('td', {}, snow(d.off).name), el('td', {}, POWDER[d.powder.level]),
-      el('td', {}, cap(con.find((c) => c.date === d.date).confidence)))))));
+      el('td', { class: 'n' }, r('score')), el('td', {}, SKY[d.sky].join(' ')), el('td', { class: 'n' }, `${d.tMin} / ${d.tMax} °C`),
+      el('td', { class: 'n' }, t ? '–' : `${d.gustKnown ? '' : '≈ '}${d.gust} km/h`), el('td', { class: 'n' }, r('snow', ' cm')), el('td', { class: 'n' }, r('depth', ' cm')),
+      el('td', {}, snow(d.piste).name), el('td', {}, t ? '–' : snow(d.off).name), el('td', {}, t ? '–' : POWDER[d.powder.level]),
+      el('td', {}, cap(con.find((c) => c.date === d.date).confidence))); }))));
 }
 
 const compared = new Map(); // estación -> capturas ya calculadas
@@ -248,9 +283,9 @@ function snowChart(days) {
   const g = frame(days.map((d) => d.date), max, 4, 'Nieve nueva por día');
   days.forEach((d, i) => {
     const w = Math.min(24, g.bw - 3); const x = g.x(i) - w / 2; const y = g.y(d.snow); const h = g.y(0) - y; const r = Math.min(4, h);
-    if (h > 0.3) g.svg.append(el('path', { fill: 'var(--s1)', d: `M${x} ${g.y(0)}v${-(h - r)}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}z` }));
+    if (h > 0.3) g.svg.append(el('path', { fill: 'var(--s1)', opacity: tier(d.date) ? 0.4 : null, d: `M${x} ${g.y(0)}v${-(h - r)}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}z` }));
     if (d.snow === max) g.svg.append(el('text', { class: 'val', x: g.x(i), y: y - 5, 'text-anchor': 'middle' }, num(Math.round(d.snow))));
-    g.svg.append(hit(g, i, () => [shortDay(d.date), [['var(--s1)', `${num(d.snow)} cm`, 'nieve nueva']]], { 'aria-label': `${longDay(d.date)}: ${num(d.snow)} cm` }));
+    g.svg.append(hit(g, i, () => [shortDay(d.date), [['var(--s1)', `${num(d.snow)} cm`, 'nieve nueva'], ...(tier(d.date) ? [[null, span(rangeOf(current(), d.date, 'snow'), ' cm'), 'según el modelo']] : [])]], { 'aria-label': `${longDay(d.date)}: ${num(d.snow)} cm` }));
   });
   return g.svg;
 }
@@ -262,8 +297,9 @@ function depthChart(f) {
   const g = frame(dates, Math.max(...series.flatMap((s) => s.days.map((d) => d.depth))), 40, 'Espesor por altitud');
   for (const s of series) {
     const last = s.days.length - 1;
-    g.svg.append(el('path', { d: s.days.map((d, i) => `${i ? 'L' : 'M'}${g.x(i)} ${g.y(d.depth)}`).join(''), fill: 'none', stroke: BAND_COLORS[s.b], 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }),
-      el('circle', { cx: g.x(last), cy: g.y(s.days[last].depth), r: 4, fill: BAND_COLORS[s.b], stroke: 'var(--surface)', 'stroke-width': 2 }));
+    const line = (from, to, opacity) => to > from && el('path', { opacity, d: s.days.slice(from, to + 1).map((d, i) => `${i ? 'L' : 'M'}${g.x(from + i)} ${g.y(d.depth)}`).join(''), fill: 'none', stroke: BAND_COLORS[s.b], 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+    const cut = Math.min(last, s.days.filter((d) => tier(d.date) === 0).length - 1);
+    g.svg.append(...[line(0, cut), line(Math.max(0, cut), last, 0.4)].filter(Boolean), el('circle', { cx: g.x(last), cy: g.y(s.days[last].depth), r: 4, fill: BAND_COLORS[s.b], stroke: 'var(--surface)', 'stroke-width': 2 }));
   }
   dates.forEach((date, i) => {
     const rows = series.map((s) => [BAND_COLORS[s.b], `${s.days[i].depth} cm`, `${s.b}, ${num(s.elev)} m`]);
@@ -288,6 +324,7 @@ $('#login').addEventListener('submit', async (e) => {
 });
 $('#logout').addEventListener('click', async () => { try { await source.logout(); followed = []; compared.clear(); showLogin(true); } catch (e) { fail(e); } });
 $('#model').addEventListener('change', (e) => set({ model: e.target.value }));
+$('#long').addEventListener('change', (e) => set({ long: e.target.checked }));
 $('#add').addEventListener('click', () => {
   const free = RESORTS.filter((r) => !followed.some((f) => f.id === r.id));
   const group = (area) => {

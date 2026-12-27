@@ -100,3 +100,10 @@ menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 0
 #login label { display: block; margin: 14px 0; } #login input { display: block; width: 100%; margin-top: 4px; }
 #options fieldset { margin: 0 0 18px; } #options legend { font-weight: 650; padding: 0; }
 button.link { background: none; color: var(--accent); padding: 0; min-height: 32px; font-size: 14px; }
+.filters .check { display: flex; gap: 8px; align-items: center; min-height: 40px; color: var(--ink); }
+.check input { min-height: 0; width: 18px; height: 18px; }
+.radar .tier { text-align: left; border-bottom: 1px solid var(--axis); padding: 0 0 3px; }
+.radar .cell.range { font-size: 13px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--axis); }
+.radar .cell.range[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
+.big.range { font-size: 30px; background: transparent; box-shadow: inset 0 0 0 1px var(--axis); white-space: nowrap; }
+.data tr.soft td { color: var(--ink-2); }

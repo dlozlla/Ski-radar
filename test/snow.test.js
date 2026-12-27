@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPack, simulate, snowFraction, depthOf, calibrate } from '../public/lib/snow.js';
 import { summarizeDays } from '../public/lib/conditions.js';
+import { agreement, tierOf } from '../public/lib/report.js';
 
 const hours = (days, f, start = '2027-01-01') => Array.from({ length: days * 24 }, (_, i) => {
   const t = new Date(Date.parse(`${start}T00:00Z`) + i * 3600e3).toISOString().slice(0, 16);
@@ -70,4 +71,29 @@ test('calibrar deja el espesor del parte, por arriba y por abajo', () => {
 test('una nevada tranquila tapa el viento anterior', () => {
   const d = run(80, hours(3, (i) => (i < 30 ? { P: 0.3, gust: 70 } : { P: 0.8 })))[2];
   assert.equal(d.off, 'polvo');
+});
+
+test('no se inventan días: los incompletos o con huecos se descartan', () => {
+  const partial = hours(3, () => ({})).slice(0, 48 + 18);
+  assert.equal(run(80, partial).length, 2);
+  const gap = hours(3, (i) => (i === 30 ? { P: null } : {}));
+  assert.deepEqual(run(80, gap).map((d) => d.date), ['2027-01-01', '2027-01-03']);
+});
+
+test('si el modelo no da rachas o nubes, se dice', () => {
+  const d = run(80, hours(1, () => ({ wind: 40, gust: null, cloud: null })))[0];
+  assert.equal(d.gust, 60);
+  assert.equal(d.gustKnown, false);
+  assert.match(d.notes[0], /estimadas/);
+  assert.equal(d.sky, 'sin_dato');
+});
+
+test('el detalle baja con la antelación', () => {
+  assert.deepEqual([0, 6, 7, 9, 10, 14].map(tierOf), [0, 0, 1, 1, 2, 2]);
+  const day = (date) => ({ date, snow: 0, depth: 80, score: 70 });
+  const dates = Array.from({ length: 15 }, (_, i) => `2027-01-${String(i + 1).padStart(2, '0')}`);
+  const c = agreement({ a: { media: dates.map(day) }, b: { media: dates.map(day) } }, 'media');
+  assert.equal(c[0].confidence, 'alta');
+  assert.ok(c.slice(7).every((x) => x.confidence !== 'alta'));
+  assert.ok(c.slice(10).every((x) => x.confidence === 'baja'));
 });

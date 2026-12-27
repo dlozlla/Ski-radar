@@ -100,7 +100,9 @@ export function step(p, h) {
 
   return {
     time: h.time, T, P, rain, snowCm, melt, wet,
-    wind: h.wind ?? 0, gust: h.gust ?? h.wind ?? 0, cloud: h.cloud, low: h.low,
+    known: h.known ?? true, sun: h.SW != null,
+    // Si el modelo no da rachas se estiman, y se avisa: suelen ser 1,5 veces el viento medio
+    wind: h.wind ?? 0, gust: h.gust ?? (h.wind ?? 0) * 1.5, gustKnown: h.gust != null, cloud: h.cloud, low: h.low,
     depth: depthOf(p), f24: depthOf(p, 24), f48: depthOf(p, 48), f72: depthOf(p, 72),
     snowSinceWet: p.snowSinceWet, hoursSinceWet: p.hoursSinceWet, hoursSinceSnow: p.hoursSinceSnow,
   };
@@ -113,7 +115,7 @@ export function step(p, h) {
 export function simulate(pack, hours, { observed = {}, windFactor = 1 } = {}) {
   return hours.map((h, i) => {
     const prev = hours[i - 1];
-    const x = { ...h, T: h.T ?? prev?.T ?? 0 };
+    const x = { ...h, T: h.T ?? prev?.T ?? 0, known: h.T != null && h.P != null };
     if (x.wind != null) x.wind *= windFactor;
     if (x.gust != null) x.gust *= windFactor;
     const [date, clock] = h.time.split('T');

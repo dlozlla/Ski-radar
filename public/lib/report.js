@@ -6,6 +6,15 @@ import { summarizeDays } from './conditions.js';
 const WIND_FACTOR = { base: 1, media: 1.15, cima: 1.3 };
 const LOOKBACK_H = 168;
 
+/**
+ * Qué se puede decir según la antelación (0 = hoy):
+ * 0 detalle: hasta 7 días. ECMWF deja de dar datos horarios hacia el sexto.
+ * 1 tendencia: días 8 a 10. Solo quedan los modelos globales; se enseñan horquillas.
+ * 2 muy incierto: días 11 a 15. Solo ECMWF y GFS; oculto salvo que se pida.
+ */
+export const TIERS = [{ name: 'Previsión', days: 7 }, { name: 'Tendencia', days: 10 }, { name: 'Muy incierto', days: 15 }];
+export const tierOf = (lead) => (lead < TIERS[0].days ? 0 : lead < TIERS[1].days ? 1 : 2);
+
 const observedFor = (band, observations) => Object.fromEntries(observations.map((o) => [
   o.date, band === 'base' ? o.min : band === 'cima' ? o.max : (o.min + o.max) / 2,
 ]));
@@ -41,7 +50,7 @@ export function agreement(models, band) {
     if (ds.length < 2) conf -= 10;
     return {
       date, models: ds.length, snow, depth: range((d) => d.depth), score: sc,
-      confidence: conf >= 70 ? 'alta' : conf >= 45 ? 'media' : 'baja',
+      confidence: conf < 45 || tierOf(lead) === 2 ? 'baja' : conf < 70 || tierOf(lead) === 1 ? 'media' : 'alta',
     };
   });
 }

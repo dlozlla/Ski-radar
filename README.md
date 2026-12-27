@@ -1,6 +1,6 @@
 # Ski Radar
 
-Sigue una o varias estaciones de esquí y estima, para los próximos 15 días, la meteorología, el espesor y el estado de la nieve. La primera fase usa San Isidro (León) como estación de pruebas.
+Sigue una o varias estaciones de esquí y estima la meteorología, el espesor y el estado de la nieve. La primera fase usa San Isidro (León) como estación de pruebas.
 
 Funciona en el plan gratuito de Cloudflare. **[Guía: qué es cada pieza y cómo desplegarla](docs/cloudflare.md)**.
 
@@ -31,7 +31,19 @@ Para cada estación, a tres altitudes (base, media y cima) y con cada modelo met
 - Nieve nueva, espesor, tiempo, viento y una nota de 0 a 100.
 - **Fiabilidad**: baja con el plazo y con el desacuerdo entre modelos.
 
-Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. Los de menor alcance no cubren los 15 días.
+Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. 
+
+## Hasta dónde llega la previsión
+
+La app no rellena lo que un modelo no da, y baja el detalle según la antelación:
+
+| Días | Qué se muestra | Modelos disponibles |
+|---|---|---|
+| 1 a 7 | Nota y detalle completo | Los que lleguen: Météo-France unos 4 días, ICON unos 7 |
+| 8 a 10 | Tendencia: horquilla entre modelos | ECMWF, GFS y GEM |
+| 11 a 15 | Muy incierto: horquilla, solo si se pide | ECMWF y GFS |
+
+ECMWF da un valor cada 6 horas a partir del sexto día; Open-Meteo interpola las horas intermedias. Si un modelo no da rachas, se estiman a partir del viento medio y se indica.
 
 ## Dónde está cada cosa
 
@@ -51,7 +63,6 @@ Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. Los d
 - Los umbrales salen de la bibliografía y del sentido común. **No están contrastados con partes reales.**
 - No conoce la nieve producida, el pisado ni las acumulaciones por viento. Se corrige apuntando los espesores del parte.
 - El viento se aumenta un 15 % en la cota media y un 30 % en la cima, una aproximación fija.
-- A partir de unos 7 días, toma la previsión como tendencia.
 - No valora el riesgo de aludes. Consulta el boletín oficial antes de salir de pista.
 - Las coordenadas y cotas del catálogo son aproximadas.
 
