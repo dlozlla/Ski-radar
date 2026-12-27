@@ -1,5 +1,7 @@
 // Piezas que usan varias vistas.
-import { el, leadOf } from './dom.js';
+import { SNOW_TYPES } from '../lib/conditions.js';
+import { hasDepth } from '../lib/report.js';
+import { el, leadOf, num, span } from './dom.js';
 import { ui, levelClass } from './state.js';
 import { icon } from './icons.js';
 
@@ -10,6 +12,14 @@ export const chip = (score, extra, props) => el('span', { class: `chip ${levelCl
 export const isRecent = (b) => b != null && leadOf(b.date) > -2;
 /** «Abierta» o «Cerrada», si lo dice un parte reciente. */
 export const status = (b) => isRecent(b) && b.open != null && el('span', { class: `status ${b.open ? 'open' : 'closed'}` }, b.open ? 'Abierta' : 'Cerrada');
+
+/** Nombre de la nieve del parte, o null si no la dice. */
+export const typeName = (b) => (b.type ? SNOW_TYPES[b.type].name : b.quality);
+/** Espesor del parte: «15–50 cm». Alguna fuente solo da el de abajo o el de arriba. */
+export const depthText = (b) => (!hasDepth(b) ? null : b.max == null ? `${num(b.min)} cm abajo` : b.min == null ? `${num(b.max)} cm arriba` : span([b.min, b.max], ' cm'));
+export const kmText = (b) => `${b.kmAbout ? '≈ ' : ''}${num(b.km)}`;
+/** Lo esencial de un parte en una línea: «10,1 km · 15–50 cm · Húmeda». */
+export const facts = (b) => [b.open && b.km != null && `${kmText(b)} km`, depthText(b), typeName(b)].filter(Boolean).join(' · ');
 
 /** Apartado plegable: el resumen ya adelanta lo importante. Recuerda si estaba abierto. */
 export function fold(id, title, summary, content, onOpen) {

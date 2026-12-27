@@ -70,7 +70,10 @@ export const remote = {
 
   async follow(ids) {
     await this.call('followed', 'POST', { ids });
-    await Promise.all(ids.slice(0, BURST).map((id) => this.refresh(id)));
+    const first = ids.slice(0, BURST);
+    // Los partes, de uno en uno: así, el que comparten dos estaciones se lee una sola vez
+    const bulletins = async () => { for (const id of first) if (resortById(id).bulletin) await this.refresh(id, ['bulletin']); };
+    await Promise.all([...first.map((id) => this.refresh(id, ['history', 'forecast'])), bulletins()]);
   },
   unfollow(id) { return this.call(`followed/${id}`, 'DELETE'); },
   refresh(id, kinds = ['history', 'forecast', ...(resortById(id)?.bulletin ? ['bulletin'] : [])]) {
@@ -93,7 +96,7 @@ export const demo = {
   async compare(f) {
     return [0, 1, 2, 3, 4].map((n) => ({ fetchedAt: new Date(Date.now() - n * 864e5).toISOString(), report: report(f.resort, demoWeather(f.resort, n), f, true) }));
   },
-  async follow(ids) { ids.forEach((id) => demoList.push({ id, observations: [], bulletins: [] })); },
+  async follow(ids) { ids.forEach((id) => demoList.push({ id, observations: [], bulletins: resortById(id).bulletin ? demoBulletins() : [] })); },
   async unfollow(id) { demoList.splice(demoList.findIndex((f) => f.id === id), 1); },
   async refresh() {},
   async observe(id, o) { const f = demoItem(id); f.observations = [o, ...f.observations.filter((x) => x.date !== o.date)]; },

@@ -4,7 +4,7 @@
 
 ```
                  cada minuto
- Cron Trigger ───────────────► Worker ──── descarga ──┬─► parte de la estación
+ Cron Trigger ───────────────► Worker ──── descarga ──┬─► partes de nieve
                                  │ ▲                  └─► Open-Meteo
                           guarda ▼ │ lee                      ▲
                                  D1                           │ plan B, si la
@@ -22,10 +22,10 @@ Un programa que no vive en un servidor fijo: Cloudflare lo arranca cuando hace f
 - `fetch`: responde a las peticiones que no son un archivo, es decir, `/api/...`.
 - `scheduled`: la ejecuta el reloj.
 
-El plan gratuito da **10 ms de CPU por ejecución**. Esperar a la red no cuenta, pero interpretar los datos y simular la nieve sí, y no cabría. Por eso el Worker guarda la respuesta de Open-Meteo como texto y el cálculo lo hace tu navegador. El parte de la estación es una página pequeña, así que ese sí lo interpreta el Worker (`src/bulletins.js`) y guarda solo los datos.
+El plan gratuito da **10 ms de CPU por ejecución**. Esperar a la red no cuenta, pero interpretar los datos y simular la nieve sí, y no cabría. Por eso el Worker guarda la respuesta de Open-Meteo como texto y el cálculo lo hace tu navegador. El parte de nieve es pequeño, así que ese sí lo interpreta el Worker (`src/bulletins.js`) y guarda solo los datos.
 
 ### Cron Trigger
-El reloj. Está en `wrangler.jsonc`: `* * * * *` significa «cada minuto». Cada vez se hace como mucho **una** descarga, la más atrasada (`src/jobs.js`). La previsión de cada estación se renueva cada 6 horas y el historial de nieve cada 24: son 5 descargas al día por estación. Donde hay parte automático se consulta además cada hora, de 7 a 21 h en horario de invierno. Si añades muchas a la vez, las cinco primeras se descargan al momento y el resto hace cola, a unos 2 minutos cada una.
+El reloj. Está en `wrangler.jsonc`: `* * * * *` significa «cada minuto». Cada vez se hace como mucho **una** descarga, la más atrasada (`src/jobs.js`). La previsión de cada estación se renueva cada 6 horas y el historial de nieve cada 24: son 5 descargas al día por estación. El parte se lee cuando su fuente trae novedades: tres veces al día en LiftRadar, que pide no consultar cada archivo más de una vez por hora, y cada hora, de 7 a 21 h, en San Isidro. Si añades muchas a la vez, las cinco primeras se descargan al momento y el resto hace cola, a unos 2 minutos cada una.
 
 ### D1 (`src/db.js`)
 SQLite gestionado por Cloudflare. Guarda las estaciones que sigues, las capturas de los últimos 8 días (todas las recientes y una diaria de las anteriores) y los partes, tanto los leídos (el último de cada día) como los que apuntas. El Worker la recibe como `env.DB`: esa conexión se llama *binding* y evita tener direcciones o claves en el código.
@@ -62,14 +62,14 @@ En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**.
 
 - **Logs** del Worker: cada ejecución del reloj y los errores de descarga.
 - **Metrics**: compara el tiempo de CPU con el límite de 10 ms.
-- **Storage & Databases → D1 → Console**: prueba `SELECT resort, forecast_at, forecast_error FROM followed;` o `SELECT resort, count(*), max(fetched_at) FROM captures GROUP BY resort;`. Los partes leídos están en `SELECT date, body FROM bulletins ORDER BY date DESC;`
+- **Storage & Databases → D1 → Console**: prueba `SELECT resort, forecast_at, forecast_error FROM followed;` o `SELECT resort, count(*), max(fetched_at) FROM captures GROUP BY resort;`. Los partes leídos están en `SELECT resort, date, body FROM bulletins ORDER BY date DESC;`
 
 ## Si algo falla
 
 | Síntoma | Qué mirar |
 |---|---|
 | «Falta configurar el secreto APP_PASSWORD» o «required secrets have not been set» | Paso 5: que esté en Variables and Secrets y no en Build, y que hayas pulsado Deploy |
-| «La última lectura automática falló» en la pestaña Parte | La web de la estación no responde o ha cambiado. En el segundo caso hay que ajustar `src/bulletins.js`. Mientras, puedes apuntar el parte a mano |
+| «La última lectura automática falló» en la pestaña Parte | La fuente del parte no responde o ha cambiado. En el segundo caso hay que ajustar `src/bulletins.js`. Mientras, puedes apuntar el parte a mano |
 | Falla la compilación de una rama que no es la de producción | Es una versión previa que este proyecto no usa. Se desactiva en **Settings → Build → Branch control** |
 | «Open-Meteo respondió 429» | Cupo agotado. La página pide los datos por su cuenta y el Worker lo reintenta cada hora |
 | «Exceeded CPU time limit» en los logs | El Worker ha pasado de 10 ms: hay que revisar `src/jobs.js` |
@@ -83,7 +83,7 @@ Solo cuentan las estaciones **distintas que alguien sigue**, no las del catálog
 |---|---|---|
 | Open-Meteo: [10.000 llamadas al día](https://open-meteo.com/en/pricing) | Unas 80 (estimación: cuentan variables, días y altitudes) | Unas 120 |
 | [D1](https://developers.cloudflare.com/d1/platform/limits/): 500 MB por base de datos | Unos 4 MB | Unas 120 |
-| Reloj: 1.440 ejecuciones al día | 5, o 19 con parte automático | Entre 75 y 288 |
+| Reloj: 1.440 ejecuciones al día | 8, o 20 en San Isidro | Unas 180 |
 | [Workers](https://developers.cloudflare.com/workers/platform/limits/): 100.000 peticiones al día | Las mismas, más las visitas | De sobra |
 
 Si algún día hicieran falta más, lo primero sería renovar las previsiones cada 12 horas en `src/jobs.js`.

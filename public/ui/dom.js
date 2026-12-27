@@ -30,5 +30,5 @@ export const num = (x) => x.toLocaleString('es-ES').replace('-', '−');
 export const span = ([a, b], unit = '') => (a === b ? num(a) : `${num(a)}${a < 0 ? ' a ' : '–'}${num(b)}`) + unit;
 /** Días que faltan para una fecha: 0 es hoy. */
 export const leadOf = (date) => Math.round((utc(date) - utc(todayLocal())) / 864e5);
-/** «hoy», «mañana», «ayer» o el día de la semana. */
-export const relDay = (date) => ({ '-1': 'ayer', 0: 'hoy', 1: 'mañana' })[leadOf(date)] ?? `el ${dayName(date)}`;
+/** «hoy», «mañana», «ayer», «el jueves 31» o, si hace más de seis días, «el 28 de noviembre». */
+export const relDay = (date) => ({ '-1': 'ayer', 0: 'hoy', 1: 'mañana' })[leadOf(date)] ?? `el ${leadOf(date) < -6 ? fmt({ day: 'numeric', month: 'long' })(date) : dayName(date)}`;

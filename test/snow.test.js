@@ -154,3 +154,10 @@ test('lo apuntado a mano manda sobre el parte automático y este completa lo que
   assert.deepEqual(mergeBulletins(auto, [{ date: 'a', min: null, max: null, type: 'dura' }]), [{ date: 'a', min: 15, max: 50, type: 'dura' }]);
   assert.deepEqual(mergeBulletins(auto, [{ date: 'a', min: 20, max: 60, type: null }]), [{ date: 'a', min: 20, max: 60, type: 'polvo_dura' }]);
 });
+
+test('un espesor que no ha cambiado cuenta una vez, en su fecha', () => {
+  const same = { depthDate: 'a', min: 15, max: 60, type: null };
+  assert.deepEqual(mergeBulletins([{ date: 'c', ...same }, { date: 'b', ...same }, { date: 'a', ...same, depthDate: null }]), [{ date: 'a', min: 15, max: 60, type: null }]);
+  // El tipo de nieve sí es del día del parte
+  assert.deepEqual(mergeBulletins([{ date: 'b', ...same, type: 'dura' }]), [{ date: 'a', min: 15, max: 60, type: null }, { date: 'b', min: null, max: null, type: 'dura' }]);
+});

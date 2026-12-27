@@ -15,19 +15,25 @@ const LOOKBACK_H = 168;
 export const TIERS = [{ name: 'Previsión', days: 7 }, { name: 'Tendencia', days: 10 }, { name: 'Muy incierto', days: 15 }];
 export const tierOf = (lead) => (lead < TIERS[0].days ? 0 : lead < TIERS[1].days ? 1 : 2);
 
-/** Un parte por día: lo apuntado a mano manda, y el automático completa lo que falte. */
+/** Si un parte trae algún espesor. Puede faltar el mínimo o el máximo. */
+export const hasDepth = (b) => (b?.min ?? b?.max) != null;
+
+/**
+ * Un parte por día, con cada espesor en su fecha: lo apuntado a mano manda, y el automático completa lo que falte.
+ * `bulletins` va del más nuevo al más antiguo.
+ */
 export function mergeBulletins(bulletins = [], observations = []) {
-  const days = new Map(bulletins.filter((b) => b.min != null || b.type).map((b) => [b.date, b]));
-  for (const o of observations) {
-    const b = days.get(o.date);
-    const own = o.min != null; // mínimo y máximo van juntos
-    days.set(o.date, { date: o.date, min: own ? o.min : b?.min ?? null, max: own ? o.max : b?.max ?? null, type: o.type ?? b?.type ?? null });
+  const days = new Map();
+  const add = (date, known) => days.set(date, { date, min: null, max: null, type: null, ...days.get(date), ...known });
+  for (const { date, depthDate, min, max, type } of [...bulletins.toReversed(), ...observations]) {
+    if (hasDepth({ min, max })) add(depthDate ?? date, { min, max }); // van juntos: no se mezclan los de dos partes
+    if (type) add(date, { type });
   }
   return [...days.values()];
 }
 
 const observedFor = (band, observations) => Object.fromEntries(observations.map((o) => [o.date, {
-  depth: o.min == null ? null : band === 'base' ? o.min : band === 'cima' ? o.max : (o.min + o.max) / 2,
+  depth: band === 'base' ? o.min : band === 'cima' ? o.max : o.min == null || o.max == null ? null : (o.min + o.max) / 2,
   type: o.type,
 }]));
 

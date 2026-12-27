@@ -4,7 +4,7 @@ import { RESORTS, AREAS } from '../lib/resorts.js';
 import { el, $, num, cap, weekday, dayNum, leadOf, relDay, longDay } from './dom.js';
 import { app, data, dayOf, firmDates, bestOf, set, ui, lastBulletin } from './state.js';
 import { icon } from './icons.js';
-import { chip, status } from './common.js';
+import { chip, status, facts, isRecent } from './common.js';
 
 export function resortsView() {
   const dates = [...new Set(data.followed.flatMap(firmDates))].sort().slice(0, 7);
@@ -23,6 +23,7 @@ function resortCard(f, dates) {
   const sum = best ? `Mejor día: ${relDay(best.date).replace(/^el /, '')}, ${SNOW_TYPES[best.piste].name.toLowerCase()}` : f.pending ? 'En cola: llegará en unos minutos' : 'Sin previsión todavía';
   return el('button', { type: 'button', class: 'card resort', 'aria-current': f.resort.id === ui.resort && 'true', 'data-key': `resort-${f.id}`, onclick: () => { set({ resort: f.resort.id }); location.hash = 'prevision'; } },
     el('span', { class: 'top' }, el('b', {}, f.resort.name), status(b), icon('abrir', 18)),
+    isRecent(b) && facts(b) && el('span', {}, facts(b)),
     el('span', { class: 'note' }, sum),
     el('span', { class: 'cells' }, days.map((d, i) => (d ? chip(d.score, d === best && 'top-day', { 'aria-label': `${longDay(dates[i])}: ${d.score}` }) : el('span', { class: 'chip none' }, '–')))));
 }

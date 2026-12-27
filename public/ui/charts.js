@@ -1,5 +1,6 @@
 // Gráfica de espesor: la última semana, ya corregida con los partes, y los próximos días.
 import { el, $, num, cap, weekday, dayNum, shortDay, longDay, leadOf } from './dom.js';
+import { mergeBulletins } from '../lib/report.js';
 import { ui, tier } from './state.js';
 
 const W = 340; const H = 200; const L = 30; const R = 8; const T = 12; const B = 34;
@@ -42,11 +43,11 @@ export function depthChart(f) {
     svg.append(el('path', { d: `M${s.points.map((p, i) => `${x(i)} ${y(p.depth)}`).join('L')}`, fill: 'none', stroke: COLORS[s.id], 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
     // Puntos: lo que decía el parte (mínimo en la base, máximo en la cima)
     if (s.id === 'media') continue;
-    for (const b of f.bulletins) {
-      const i = dates.indexOf(b.date);
-      if (i < 0 || b.min == null) continue;
+    for (const b of mergeBulletins(f.bulletins)) {
+      const i = dates.indexOf(b.date); const cm = s.id === 'base' ? b.min : b.max;
+      if (i < 0 || cm == null) continue;
       dots++;
-      svg.append(el('circle', { cx: x(i), cy: y(s.id === 'base' ? b.min : b.max), r: 4, fill: COLORS[s.id], stroke: 'var(--surface)', 'stroke-width': 2 }));
+      svg.append(el('circle', { cx: x(i), cy: y(cm), r: 4, fill: COLORS[s.id], stroke: 'var(--surface)', 'stroke-width': 2 }));
     }
   }
   dates.forEach((date, i) => {
