@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPack, simulate, snowFraction, depthOf, calibrate } from '../public/lib/snow.js';
 import { summarizeDays } from '../public/lib/conditions.js';
-import { agreement, tierOf } from '../public/lib/report.js';
+import { agreement, mergeBulletins, tierOf } from '../public/lib/report.js';
 
 const hours = (days, f, start = '2027-01-01') => Array.from({ length: days * 24 }, (_, i) => {
   const t = new Date(Date.parse(`${start}T00:00Z`) + i * 3600e3).toISOString().slice(0, 16);
@@ -57,6 +57,13 @@ test('sin nieve no se puede esquiar, haga el tiempo que haga', () => {
 
 test('el viento muy fuerte hunde la nota aunque haya nieve', () => {
   assert.ok(run(120, hours(1, () => ({ gust: 95 })))[0].score <= 30);
+});
+
+test('la nota dice qué es lo que más la baja', () => {
+  const why = (depth, f) => run(depth, hours(1, () => f))[0].why;
+  assert.equal(why(120, { gust: 95 }), 'el viento');
+  assert.equal(why(15, {}), 'el poco espesor');
+  assert.equal(why(120, { T: 6, SW: 300 }), 'el tipo de nieve');
 });
 
 test('calibrar deja el espesor del parte, por arriba y por abajo', () => {
@@ -117,15 +124,31 @@ test('el parte habla de las pistas: no cambia la nieve virgen de fuera', () => {
   assert.deepEqual(b.map((d) => [d.off, d.powder.level]), a.map((d) => [d.off, d.powder.level]));
 });
 
-test('mañana, tarde y noche: reparte bien y omite lo que falta', () => {
+test('noche anterior, mañana y tarde: reparte bien y omite lo que falta', () => {
   const ds = runWith({}, hours(7, (_, h) => ({ P: h >= 12 && h < 18 ? 1 : 0, T: h < 12 ? -6 : -2 })));
-  assert.deepEqual(ds[0].parts.map((p) => p.name), ['Mañana', 'Tarde', 'Noche']);
-  const [am, pm, night] = ds[0].parts;
+  assert.deepEqual(ds[0].parts.map((p) => p.name), ['Mañana', 'Tarde']); // no hay datos de la víspera
+  assert.deepEqual(ds[1].parts.map((p) => p.name), ['Noche', 'Mañana', 'Tarde']);
+  const [night, am, pm] = ds[1].parts;
   assert.equal(am.snow, 0); assert.equal(night.snow, 0);
   assert.equal(pm.sky, 'nevada'); assert.ok(pm.snow > 4);
   assert.equal(am.snowLine, null); assert.ok(pm.snowLine > 500 && pm.snowLine < 1800);
-  assert.equal(night.tMin, -6); // incluye la madrugada siguiente
+  assert.deepEqual([night.tMin, night.tMax], [-6, -2]); // de las 18 h de la víspera a las 6 h
   assert.ok(am.chill < -6);
   assert.equal(ds[6].parts.length, 0); // más allá del sexto día
-  assert.equal(runWith({}, hours(1, () => ({})))[0].parts.length, 2); // sin la noche completa
+});
+
+test('la nieve de cada jornada va de cierre a cierre y coincide con la suma de sus tramos', () => {
+  // Nieva de 20 a 4 h entre el primer y el segundo día, y luego sale el sol
+  const ds = runWith({}, hours(3, (i) => ({ P: i >= 20 && i < 28 ? 2 : 0 })));
+  assert.equal(ds[0].snow, 0);
+  assert.ok(ds[1].snow > 15);
+  assert.equal(ds[1].sky, 'sol');
+  assert.ok(Math.abs(ds[1].snow - ds[1].parts.reduce((s, p) => s + p.snow, 0)) < 0.2);
+  assert.equal(ds[2].snow, 0);
+});
+
+test('lo apuntado a mano manda sobre el parte automático y este completa lo que falta', () => {
+  const auto = [{ date: 'a', min: 15, max: 50, type: 'polvo_dura' }, { date: 'b', min: null, max: null, type: null }];
+  assert.deepEqual(mergeBulletins(auto, [{ date: 'a', min: null, max: null, type: 'dura' }]), [{ date: 'a', min: 15, max: 50, type: 'dura' }]);
+  assert.deepEqual(mergeBulletins(auto, [{ date: 'a', min: 20, max: 60, type: null }]), [{ date: 'a', min: 20, max: 60, type: 'polvo_dura' }]);
 });

@@ -32,12 +32,14 @@ function parseObservation({ date, min = null, max = null, type = null }) {
 }
 
 async function state(db) {
-  const [followed, captures, observations] = await Promise.all([db.followed(), db.captures(), db.observations()]);
+  const [followed, captures, observations, bulletins] = await Promise.all([db.followed(), db.captures(), db.observations(), db.bulletins()]);
   return followed.filter((f) => resortById(f.resort)).map((f) => ({
     id: f.resort, since: f.since, historyAt: f.history_at,
     error: f.forecast_error ?? f.history_error,
     captures: captures.filter((c) => c.resort === f.resort).map((c) => ({ id: c.id, fetchedAt: c.fetched_at })),
     observations: observations.filter((o) => o.resort === f.resort).map(({ date, min, max, type }) => ({ date, min, max, type })),
+    bulletins: bulletins.filter((b) => b.resort === f.resort).map((b) => JSON.parse(b.body)),
+    bulletinAt: f.bulletin_at, bulletinError: f.bulletin_error,
   }));
 }
 
@@ -73,8 +75,9 @@ async function api(req, env, url) {
     case 'DELETE followed/:id': await db.unfollow(id); return json({ ok: true });
     case 'POST followed/:id/refresh': {
       const { kind } = await readJson(req);
-      if (kind !== 'forecast' && kind !== 'history') throw new HttpError(400, 'Tipo de descarga desconocido');
-      return json({ error: await runJob(db, { resort: id, kind }, env.OPEN_METEO_URL) });
+      if (!['forecast', 'history', 'bulletin'].includes(kind)) throw new HttpError(400, 'Tipo de descarga desconocido');
+      if (kind === 'bulletin' && !resortById(id).bulletin) throw new HttpError(400, 'Esta estación no tiene parte automático');
+      return json({ error: await runJob(db, { resort: id, kind }, env) });
     }
     case 'POST followed/:id/observations': await db.observe(id, parseObservation(await readJson(req))); return json({ ok: true });
     case 'DELETE followed/:id/observations': await db.unobserve(id, arg ?? ''); return json({ ok: true });
@@ -98,6 +101,6 @@ export default {
   async scheduled(_event, env) {
     const db = await openDb(env.DB);
     const job = nextJob(await db.followed());
-    if (job) await runJob(db, job, env.OPEN_METEO_URL);
+    if (job) await runJob(db, job, env);
   },
 };

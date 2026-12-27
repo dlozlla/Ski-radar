@@ -1,6 +1,8 @@
 # Ski Radar
 
-Sigue una o varias estaciones de esquí y estima la meteorología, el espesor y el estado de la nieve. La primera fase usa San Isidro (León) como estación de pruebas.
+Sigue una o varias estaciones de esquí y estima la meteorología, el espesor y el estado de la nieve. La primera fase usa San Isidro (León) como estación de pruebas: su parte de nieve se lee solo y corrige la previsión.
+
+Está pensada para el móvil, con cuatro pestañas: **Previsión** (el mejor día, la semana de un vistazo y el detalle del día que toques), **Parte**, **Estaciones** y **Ajustes**.
 
 Funciona en el plan gratuito de Cloudflare. **[Guía: qué es cada pieza y cómo desplegarla](docs/cloudflare.md)**.
 
@@ -29,19 +31,24 @@ Para cada estación, a tres altitudes (base, media y cima) y con cada modelo met
 - **Nieve fuera de pista**: añade venteada y costra.
 - **Nieve virgen**: nada, poca, probable o alta, según los centímetros recientes, el viento, el calor y la base.
 - Nieve nueva, espesor, tiempo, viento y una nota de 0 a 100.
-- **Mañana, tarde y noche** de cada uno de los próximos 6 días: tiempo, temperatura, sensación térmica, nieve, lluvia, cota de nieve y viento.
-- **Fiabilidad**: baja con el plazo y con el desacuerdo entre modelos.
+- **Noche previa, mañana y tarde** de cada uno de los próximos 6 días: tiempo, temperatura, sensación térmica, nieve, lluvia, cota de nieve y viento.
 
-Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. 
+Cada jornada va de cierre a cierre, de las 18 h de la víspera a las 18 h: lo que nieva por la noche cuenta para la mañana siguiente, que es cuando se esquía.
+
+La **fiabilidad** baja con el plazo y con el desacuerdo entre modelos. Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France.
 
 ## El parte de la estación
 
-Se pueden apuntar los espesores, el estado de las pistas o las dos cosas. El cálculo sigue a partir de ahí:
+El de San Isidro se lee cada hora, de día, de [San-Isidro.NET](https://www.san-isidro.net/actual/estado). En las demás estaciones, o si el automático se equivoca, se pueden apuntar a mano los espesores, el estado de las pistas o las dos cosas: lo apuntado manda.
+
+El cálculo sigue a partir del parte:
 
 - **Espesor**: sustituye al calculado, y después se suman nevadas y se restan asentamiento y fusión.
 - **Estado**: manda ese día. Después evoluciona (el polvo pasa a polvo dura y luego a dura; la húmeda, si hiela, a hielo) y deja de contar si nieva, llueve, funde o pasan 5 días. No cambia lo que se estima fuera de pista.
 
-La lista de partes muestra qué espesor calculaba la app antes de cada corrección, para ver cuánto se equivoca.
+La pestaña Parte enseña qué espesor calculaba la app antes de corregirse, para ver cuánto se equivoca.
+
+Para añadir el parte de otra estación: su dirección en `public/lib/resorts.js` y un lector en `src/bulletins.js`.
 
 ## Hasta dónde llega la previsión
 
@@ -61,17 +68,21 @@ ECMWF da un valor cada 6 horas a partir del sexto día; Open-Meteo interpola las
 |---|---|
 | `src/worker.js` | API y tarea programada |
 | `src/jobs.js` | Qué descargar y cuándo |
+| `src/bulletins.js` | Lectura del parte de cada estación |
 | `src/db.js` | Tablas y consultas de D1 |
 | `src/auth.js` | Contraseña y sesión |
-| `public/app.js`, `public/source.js` | Interfaz y origen de los datos |
+| `public/app.js`, `public/ui/` | Navegación y una vista por pestaña |
+| `public/source.js` | De dónde salen los datos |
+| `public/lib/report.js` | Reúne modelos, altitudes y partes |
 | `public/lib/snow.js` | Simulación del manto hora a hora |
 | `public/lib/conditions.js` | Tipos de nieve, nieve virgen y nota. Aquí están los umbrales |
 | `public/lib/resorts.js` | Catálogo de estaciones |
 
 ## Limitaciones
 
-- Los umbrales salen de la bibliografía y del sentido común. **No están contrastados con partes reales.**
-- No conoce la nieve producida, el pisado ni las acumulaciones por viento. Se corrige apuntando los espesores del parte.
+- Los umbrales salen de la bibliografía y del sentido común. **Aún no están contrastados con una temporada de partes reales.**
+- No conoce la nieve producida, el pisado ni las acumulaciones por viento. Lo corrige el parte.
+- El parte se lee de una página pensada para personas: si cambia de diseño, habrá que ajustar el lector. La app avisa y sigue con el último parte.
 - El viento se aumenta un 15 % en la cota media y un 30 % en la cima, una aproximación fija.
 - No valora el riesgo de aludes. Consulta el boletín oficial antes de salir de pista.
 - Las coordenadas y cotas del catálogo son aproximadas.

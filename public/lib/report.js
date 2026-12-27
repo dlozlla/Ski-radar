@@ -15,6 +15,17 @@ const LOOKBACK_H = 168;
 export const TIERS = [{ name: 'Previsión', days: 7 }, { name: 'Tendencia', days: 10 }, { name: 'Muy incierto', days: 15 }];
 export const tierOf = (lead) => (lead < TIERS[0].days ? 0 : lead < TIERS[1].days ? 1 : 2);
 
+/** Un parte por día: lo apuntado a mano manda, y el automático completa lo que falte. */
+export function mergeBulletins(bulletins = [], observations = []) {
+  const days = new Map(bulletins.filter((b) => b.min != null || b.type).map((b) => [b.date, b]));
+  for (const o of observations) {
+    const b = days.get(o.date);
+    const own = o.min != null; // mínimo y máximo van juntos
+    days.set(o.date, { date: o.date, min: own ? o.min : b?.min ?? null, max: own ? o.max : b?.max ?? null, type: o.type ?? b?.type ?? null });
+  }
+  return [...days.values()];
+}
+
 const observedFor = (band, observations) => Object.fromEntries(observations.map((o) => [o.date, {
   depth: o.min == null ? null : band === 'base' ? o.min : band === 'cima' ? o.max : (o.min + o.max) / 2,
   type: o.type,
@@ -25,11 +36,13 @@ export function buildReport(resort, weather, observations = []) {
   const bands = bandsOf(resort);
   const models = {};
   const checks = {}; // fecha -> espesor que calculaba la app antes de cada corrección
+  const trail = {}; // espesor de los últimos 7 días, ya corregido
   bands.forEach((band, b) => {
     const opts = { observed: observedFor(band.id, observations), windFactor: WIND_FACTOR[band.id], elevation: band.elevation };
     const onObserved = (date, cm) => { (checks[date] ??= {})[band.id] = cm; };
     const pack = createPack(weather.initialDepthCm[b]);
     const past = simulate(pack, weather.past[b], { ...opts, onObserved }).slice(-LOOKBACK_H);
+    trail[band.id] = past.filter((r) => r.time.endsWith('T10:00')).map((r) => ({ date: r.time.slice(0, 10), depth: Math.round(r.depth) }));
     for (const { id } of MODELS) {
       if (!weather.models[id]) continue;
       const future = simulate(clonePack(pack), weather.models[id][b], id === AUTO ? { ...opts, onObserved } : opts);
@@ -37,7 +50,7 @@ export function buildReport(resort, weather, observations = []) {
     }
   });
   const consensus = Object.fromEntries(bands.map((b) => [b.id, agreement(models, b.id)]));
-  return { today: weather.today, bands, models, consensus, checks };
+  return { today: weather.today, bands, models, consensus, checks, trail };
 }
 
 export function agreement(models, band) {

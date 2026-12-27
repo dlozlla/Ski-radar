@@ -1,8 +1,9 @@
 // Coordenadas y cotas aproximadas. Para añadir una estación basta con otra línea.
 // Solo se descargan datos de las que alguien sigue: el catálogo puede crecer sin coste.
+// `bulletin` es de dónde se lee solo su parte de nieve (ver src/bulletins.js).
 const CATALOG = {
   'Cordillera Cantábrica y Galicia': [
-    { id: 'san-isidro', name: 'San Isidro', region: 'León', lat: 43.06, lon: -5.38, base: 1500, top: 2100 },
+    { id: 'san-isidro', name: 'San Isidro', region: 'León', lat: 43.06, lon: -5.38, base: 1500, top: 2100, bulletin: { name: 'San-Isidro.NET', url: 'https://www.san-isidro.net/actual/estado' } },
     { id: 'fuentes-de-invierno', name: 'Fuentes de Invierno', region: 'Asturias', lat: 43.05, lon: -5.34, base: 1500, top: 1950 },
     { id: 'valgrande-pajares', name: 'Valgrande-Pajares', region: 'Asturias', lat: 42.98, lon: -5.77, base: 1350, top: 1830 },
     { id: 'leitariegos', name: 'Leitariegos', region: 'León', lat: 42.99, lon: -6.42, base: 1510, top: 1830 },
@@ -63,3 +64,5 @@ export const AREAS = Object.keys(CATALOG);
 export const resortById = (id) => RESORTS.find((r) => r.id === id);
 /** Fecha de hoy (AAAA-MM-DD) en las estaciones: todas comparten la hora de Madrid. */
 export const todayLocal = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(now);
+/** Hora local (HH:MM) en las estaciones. */
+export const timeLocal = (now = new Date()) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(now);

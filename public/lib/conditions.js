@@ -87,14 +87,16 @@ function mean(hours, key) {
   return v.length ? sum(v, (x) => x) / v.length : null;
 }
 
-/** ECMWF da datos cada 6 h a partir de las 144 h: más allá no se puede separar mañana, tarde y noche. */
+/** ECMWF da datos cada 6 h a partir de las 144 h: más allá no se puede separar noche, mañana y tarde. */
 export const PART_DAYS = 6;
-const PARTS = [['Mañana', 6, 12], ['Tarde', 12, 18], ['Noche', 18, 30]]; // la noche llega hasta las 6 h del día siguiente
+/** La jornada va de cierre a cierre, de 18 a 18 h: lo que nieva por la noche se esquía a la mañana siguiente. */
+const PARTS = [['Noche', -6, 6], ['Mañana', 6, 12], ['Tarde', 12, 18]];
+const jornada = (records, start, from = -6, to = 18) => records.slice(Math.max(0, start + from), start + to);
 
 /** Meteorología por tramos. `start` es la posición de las 00 h del día. Omite los tramos incompletos. */
 function dayParts(records, start) {
   return PARTS.flatMap(([name, from, to]) => {
-    const hs = records.slice(start + from, start + to);
+    const hs = jornada(records, start, from, to);
     if (hs.length < to - from || !hs.every((r) => r.known)) return [];
     const lines = hs.map((r) => r.snowLine).filter((x) => x != null);
     return [{
@@ -117,24 +119,33 @@ function interpolate(x, pts) {
   return pts.at(-1)[1];
 }
 
-/** Nota de 0 a 100: 60 % nieve y 40 % tiempo, limitada por el espesor, el tipo de nieve y el viento que cierra remontes. */
-export function score(c, piste) {
-  let weather = 100;
-  weather -= interpolate(c.gust, [[40, 0], [60, 25], [80, 65], [100, 90]]);
-  weather -= Math.min(50, c.rainMm * 8);
-  weather -= interpolate(c.lowCloud, [[60, 0], [95, 25]]);
-  weather -= Math.min(20, c.snowWindow * 2);
-  weather -= interpolate(-c.dayMax, [[8, 0], [18, 25]]);
-  weather = clamp(weather, 0, 100);
-  const cap = Math.min(
-    interpolate(c.depth, [[5, 0], [15, 30], [30, 60], [50, 85], [70, 100]]),
-    interpolate(c.gust, [[70, 100], [90, 30], [110, 10]]),
-    SNOW_TYPES[piste].quality + 15, // el sol no arregla una nieve mala
-  );
-  return Math.round(Math.min(cap, 0.6 * SNOW_TYPES[piste].quality + 0.4 * weather));
+/**
+ * Nota de 0 a 100: 60 % nieve y 40 % tiempo, limitada por el espesor, el tipo de nieve y el viento que cierra remontes.
+ * `why` es lo que más la baja, para poder explicarla.
+ */
+export function rate(c, piste) {
+  const { quality } = SNOW_TYPES[piste];
+  const minus = [ // lo que quita cada cosa al tiempo
+    ['el viento', interpolate(c.gust, [[40, 0], [60, 25], [80, 65], [100, 90]])],
+    ['la lluvia', Math.min(50, c.rainMm * 8)],
+    ['la niebla', interpolate(c.lowCloud, [[60, 0], [95, 25]])],
+    ['la nevada', Math.min(20, c.snowWindow * 2)],
+    ['el frío', interpolate(-c.dayMax, [[8, 0], [18, 25]])],
+  ];
+  const cap = [ // de aquí no pasa la nota
+    ['el poco espesor', interpolate(c.depth, [[5, 0], [15, 30], [30, 60], [50, 85], [70, 100]])],
+    ['el viento', interpolate(c.gust, [[70, 100], [90, 30], [110, 10]])],
+    ['el tipo de nieve', quality + 15], // el sol no arregla una nieve mala
+  ];
+  const weather = clamp(100 - sum(minus, ([, x]) => x), 0, 100);
+  const lost = [...minus.map(([k, x]) => [k, 0.4 * x]), ...cap.map(([k, x]) => [k, 100 - x]), ['el tipo de nieve', 0.6 * (100 - quality)]];
+  return {
+    score: Math.round(Math.min(...cap.map(([, x]) => x), 0.6 * quality + 0.4 * weather)),
+    why: lost.reduce((a, b) => (b[1] > a[1] ? b : a))[0],
+  };
 }
 
-/** Resume cada día desde `from`. `records` debe incluir horas previas para mirar atrás. */
+/** Resume cada jornada desde `from`. `records` debe incluir horas previas para mirar atrás. */
 export function summarizeDays(records, from) {
   const index = new Map();
   records.forEach((r, i) => {
@@ -144,9 +155,10 @@ export function summarizeDays(records, from) {
   const days = [];
   for (const [date, ids] of index) {
     const day = ids.map((i) => records[i]);
+    const span = jornada(records, ids[0]);
     const win = day.filter((r) => { const h = +r.time.slice(11, 13); return h >= 9 && h <= 16; });
     // Solo días con datos completos: nunca se rellena lo que el modelo no da (22 h por el cambio de hora)
-    if (win.length < 8 || day.length < 22 || !day.every((r) => r.known)) continue;
+    if (win.length < 8 || day.length < 22 || ![...day, ...span].every((r) => r.known)) continue;
     const i10 = ids.find((i) => records[i].time.endsWith('T10:00'));
     const at = records[i10];
     const before = (h) => records.slice(Math.max(0, i10 - h), i10);
@@ -156,7 +168,7 @@ export function summarizeDays(records, from) {
       depth: at.depth, f24: at.f24, f48: at.f48, f72: at.f72,
       snowSinceWet: at.snowSinceWet, hoursSinceWet: at.hoursSinceWet, hoursSinceSnow: at.hoursSinceSnow,
       reported: at.reported,
-      snowDay: sum(day, (r) => r.snowCm), snowWindow: sum(win, (r) => r.snowCm),
+      snowWindow: sum(win, (r) => r.snowCm),
       rainMm: sum(win, (r) => r.rain), recentRain: sum(before(48), (r) => r.rain),
       wetShare: win.filter((r) => r.wet).length / win.length,
       nightMin: Math.min(...night.map((r) => r.T), at.T),
@@ -178,10 +190,10 @@ export function summarizeDays(records, from) {
       sky: sky(win, 6),
       parts: days.length < PART_DAYS ? dayParts(records, ids[0]) : [],
       reported: at.reported?.hours === 0 && at.reported.type === piste,
-      tMin: round(Math.min(...day.map((r) => r.T))), tMax: round(Math.max(...day.map((r) => r.T))),
-      wind: round(c.wind), gust: round(c.gust), gustKnown: c.gustKnown, rain: round(sum(day, (r) => r.rain), 1),
-      snow: round(c.snowDay, 1), fresh24: round(c.f24), fresh72: round(c.f72), depth: round(c.depth),
-      piste, off, powder, score: score(c, piste),
+      tMin: round(Math.min(...span.map((r) => r.T))), tMax: round(Math.max(...span.map((r) => r.T))),
+      wind: round(c.wind), gust: round(c.gust), gustKnown: c.gustKnown, rain: round(sum(span, (r) => r.rain), 1),
+      snow: round(sum(span, (r) => r.snowCm), 1), fresh24: round(c.f24), fresh72: round(c.f72), depth: round(c.depth),
+      piste, off, powder, ...rate(c, piste),
       notes: notes(c),
     });
   }
@@ -195,7 +207,7 @@ function notes(c) {
   if (c.gust >= 70) n.push(`Rachas de ${round(c.gust)} km/h: es probable que cierren remontes.`);
   else if (c.gust >= 55) n.push(`Rachas de ${round(c.gust)} km/h: puede haber remontes cerrados en la parte alta.`);
   if (c.lowCloud >= 85) n.push('Nube baja: mala visibilidad.');
-  if (c.rainMm >= 1) n.push(`Lluvia en horario de esquí (${round(c.rainMm, 1)} mm).`);
+  if (c.rainMm >= 1) n.push(`Lluvia en horario de esquí (${String(round(c.rainMm, 1)).replace('.', ',')} mm).`);
   if (c.wetShare >= 0.4 && c.rainMm < 1) n.push(c.nightMin < -1 ? 'Rehiela de noche y ablanda de día: mejor a media mañana.' : 'No rehiela de noche: nieve blanda todo el día.');
   if (c.dayMax < -8) n.push('Mucho frío durante toda la jornada.');
   if (c.depth >= 5 && c.depth < 30) n.push('Poco espesor: pueden asomar piedras y haber pistas cerradas.');

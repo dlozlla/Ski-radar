@@ -1,8 +1,8 @@
 // De dónde salen los datos: del Worker (normal) o inventados en el navegador (?demo).
-import { buildReport } from './lib/report.js';
+import { buildReport, mergeBulletins } from './lib/report.js';
 import { weatherUrl, toWeather, historyEnd } from './lib/openmeteo.js';
 import { resortById, todayLocal } from './lib/resorts.js';
-import { demoWeather } from './lib/demo.js';
+import { demoWeather, demoBulletins } from './lib/demo.js';
 
 const FRESH_MS = 7 * 3600e3;
 const MAX_COMPARE = 7;
@@ -11,7 +11,7 @@ export class LoginNeeded extends Error {}
 
 const yesterdayOf = (day) => new Date(Date.parse(`${day}T12:00Z`) - 864e5).toISOString().slice(0, 10);
 /** Los partes posteriores a una captura no deben influir en lo que decía entonces. */
-const report = (resort, weather, observations) => buildReport(resort, weather, observations.filter((o) => o.date <= weather.today));
+const report = (resort, weather, f) => buildReport(resort, weather, mergeBulletins(f.bulletins, f.observations).filter((o) => o.date <= weather.today));
 /** La captura más reciente de cada día. */
 function onePerDay(captures) {
   const seen = new Set();
@@ -60,11 +60,11 @@ export const remote = {
     if (!history || historyEnd(history) < yesterdayOf(today)) {
       try { history = await direct('history'); } catch (e) { if (!history) throw e; }
     }
-    return { report: report(resort, toWeather(history, forecast), f.observations), history, fetchedAt, live };
+    return { report: report(resort, toWeather(history, forecast), f), history, fetchedAt, live };
   },
   async compare(f) {
     return Promise.all(onePerDay(f.captures).map(async (c) => ({
-      fetchedAt: c.fetchedAt, report: report(f.resort, toWeather(f.history, await this.call(`captures/${c.id}`)), f.observations),
+      fetchedAt: c.fetchedAt, report: report(f.resort, toWeather(f.history, await this.call(`captures/${c.id}`)), f),
     })));
   },
 
@@ -73,25 +73,28 @@ export const remote = {
     await Promise.all(ids.slice(0, BURST).map((id) => this.refresh(id)));
   },
   unfollow(id) { return this.call(`followed/${id}`, 'DELETE'); },
-  refresh(id) { return Promise.all(['history', 'forecast'].map((kind) => this.call(`followed/${id}/refresh`, 'POST', { kind }))); },
+  refresh(id) {
+    const kinds = ['history', 'forecast', ...(resortById(id)?.bulletin ? ['bulletin'] : [])];
+    return Promise.all(kinds.map((kind) => this.call(`followed/${id}/refresh`, 'POST', { kind })));
+  },
   observe(id, o) { return this.call(`followed/${id}/observations`, 'POST', o); },
   unobserve(id, date) { return this.call(`followed/${id}/observations/${date}`, 'DELETE'); },
 };
 
-const demoList = [{ id: 'san-isidro', observations: [] }];
+const demoList = [{ id: 'san-isidro', observations: [], bulletins: demoBulletins() }];
 const demoItem = (id) => demoList.find((f) => f.id === id);
 export const demo = {
   demo: true,
   async load() {
     return demoList.map((f) => {
       const resort = resortById(f.id);
-      return { ...f, resort, error: null, live: false, fetchedAt: new Date().toISOString(), report: report(resort, demoWeather(resort), f.observations) };
+      return { ...f, resort, error: null, live: false, fetchedAt: new Date().toISOString(), report: report(resort, demoWeather(resort), f) };
     });
   },
   async compare(f) {
-    return [0, 1, 2, 3, 4].map((n) => ({ fetchedAt: new Date(Date.now() - n * 864e5).toISOString(), report: report(f.resort, demoWeather(f.resort, n), f.observations) }));
+    return [0, 1, 2, 3, 4].map((n) => ({ fetchedAt: new Date(Date.now() - n * 864e5).toISOString(), report: report(f.resort, demoWeather(f.resort, n), f) }));
   },
-  async follow(ids) { ids.forEach((id) => demoList.push({ id, observations: [] })); },
+  async follow(ids) { ids.forEach((id) => demoList.push({ id, observations: [], bulletins: [] })); },
   async unfollow(id) { demoList.splice(demoList.findIndex((f) => f.id === id), 1); },
   async refresh() {},
   async observe(id, o) { const f = demoItem(id); f.observations = [o, ...f.observations.filter((x) => x.date !== o.date)]; },
