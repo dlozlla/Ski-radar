@@ -36,7 +36,12 @@ Las tablas se crean solas en el primer uso. En proyectos mayores se usan *migrac
 Tu contraseña de acceso. Se guarda cifrada en Cloudflare, nunca en GitHub. Si falta, la app no deja entrar a nadie.
 
 ### Wrangler y Workers Builds
-Wrangler es la herramienta de línea de comandos de Cloudflare, y `wrangler.jsonc` describe todo lo anterior. Workers Builds la ejecuta por ti cada vez que cambia la rama de producción en GitHub.
+Wrangler es la herramienta de línea de comandos de Cloudflare, y `wrangler.jsonc` describe todo lo anterior. Workers Builds la ejecuta por ti cada vez que cambia el código en GitHub:
+
+- En la rama de producción publica la app (`npx wrangler deploy`).
+- En las demás crea una [versión previa](https://developers.cloudflare.com/workers/previews/) (`npx wrangler preview`), una copia aparte que no toca la app publicada. De ahí sale la comprobación «Workers Builds» de cada PR: en verde, el código compila y Cloudflare lo acepta.
+
+Las versiones previas no heredan la configuración de la app. Aquí van vacías a propósito (`"previews": {}`): sin base de datos, sin contraseña y sin dirección pública. Sirven para comprobar, no para abrirlas.
 
 ## Primer despliegue, solo con el navegador
 
@@ -70,7 +75,7 @@ En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**.
 |---|---|
 | «Falta configurar el secreto APP_PASSWORD» o «required secrets have not been set» | Paso 5: que esté en Variables and Secrets y no en Build, y que hayas pulsado Deploy |
 | «La última lectura automática falló» en la pestaña Parte | La fuente del parte no responde o ha cambiado. En el segundo caso hay que ajustar `src/bulletins.js`. Mientras, puedes apuntar el parte a mano |
-| Falla la compilación de una rama que no es la de producción | Es una versión previa que este proyecto no usa. Se desactiva en **Settings → Build → Branch control** |
+| La comprobación «Workers Builds» de una PR sale en rojo | Esa rama no compila o Cloudflare no la acepta; el motivo está al final del registro. La app publicada sigue igual |
 | «Open-Meteo respondió 429» | Cupo agotado. La página pide los datos por su cuenta y el Worker lo reintenta cada hora |
 | «Exceeded CPU time limit» en los logs | El Worker ha pasado de 10 ms: hay que revisar `src/jobs.js` |
 | El despliegue falla al crear D1 | El token del despliegue puede no tener permiso de edición de D1. Se añade en **My Profile → API Tokens** |
