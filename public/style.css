@@ -95,3 +95,6 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 0; }
 .busy { opacity: .55; }
 @media (max-width: 760px) { .day, .grid2 { grid-template-columns: 1fr; } }
+.actions { display: flex; gap: 8px; }
+#login { max-width: 360px; margin: 10vh auto; }
+#login label { display: block; margin: 14px 0; } #login input { display: block; width: 100%; margin-top: 4px; }

@@ -2,23 +2,22 @@
 
 Sigue una o varias estaciones de esquí y estima, para los próximos 15 días, la meteorología, el espesor y el estado de la nieve. La primera fase usa San Isidro (León) como estación de pruebas.
 
-## Arrancar
+Funciona en el plan gratuito de Cloudflare. **[Guía: qué es cada pieza y cómo desplegarla](docs/cloudflare.md)**.
 
-Necesita Node.js 22.13 o posterior. No tiene dependencias que instalar.
+## En local
+
+Necesita Node.js 22.13 o posterior.
 
 ```sh
-npm start        # http://127.0.0.1:3000, con datos reales de Open-Meteo
-npm run demo     # http://127.0.0.1:3001, con meteorología inventada y sin guardar nada
+npm install
+cp .dev.vars.example .dev.vars   # contraseña para pruebas en local
+npm run dev                      # http://localhost:8787, con Worker y base de datos simulados
 npm test
 ```
 
-El seguimiento guarda una captura cada 6 horas **mientras el servidor está encendido**. Para no perder ninguna, tiene que correr en un equipo siempre activo.
+Con `?demo` al final de la dirección, la app usa meteorología inventada y no necesita contraseña ni servidor.
 
-| Variable | Por defecto | Uso |
-|---|---|---|
-| `PORT` | `3000` | Puerto |
-| `HOST` | `127.0.0.1` | Interfaz. La app no tiene usuarios ni contraseña: no la abras a internet sin protegerla |
-| `DB_PATH` | `ski-radar.db` | Base de datos SQLite |
+En local las tareas programadas no se lanzan solas: usa el botón «Actualizar».
 
 ## Qué calcula
 
@@ -32,12 +31,18 @@ Para cada estación, a tres altitudes (base, media y cima) y con cada modelo met
 
 Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. Los de menor alcance no cubren los 15 días.
 
-## Cómo lo calcula
+## Dónde está cada cosa
 
-1. `src/openmeteo.js` descarga los últimos 92 días y los 15 siguientes, ajustados a cada altitud.
-2. `src/snow.js` simula el manto hora a hora: nevada, asentamiento, fusión, lluvia y rehielo.
-3. `src/conditions.js` lo traduce a tipos de nieve, nieve virgen y nota. Aquí están todos los umbrales.
-4. `src/tracker.js` repite el proceso cada 6 horas y guarda el resultado, para ver cómo cambia la previsión.
+| Archivo | Contenido |
+|---|---|
+| `src/worker.js` | API y tarea programada |
+| `src/jobs.js` | Qué descargar y cuándo |
+| `src/db.js` | Tablas y consultas de D1 |
+| `src/auth.js` | Contraseña y sesión |
+| `public/app.js`, `public/source.js` | Interfaz y origen de los datos |
+| `public/lib/snow.js` | Simulación del manto hora a hora |
+| `public/lib/conditions.js` | Tipos de nieve, nieve virgen y nota. Aquí están los umbrales |
+| `public/lib/resorts.js` | Catálogo de estaciones |
 
 ## Limitaciones
 
@@ -46,6 +51,6 @@ Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. Los d
 - El viento se aumenta un 15 % en la cota media y un 30 % en la cima, una aproximación fija.
 - A partir de unos 7 días, toma la previsión como tendencia.
 - No valora el riesgo de aludes. Consulta el boletín oficial antes de salir de pista.
-- Las coordenadas y cotas de `data/resorts.json` son aproximadas. Se pueden corregir o ampliar ahí.
+- Las coordenadas y cotas del catálogo son aproximadas.
 
 Datos meteorológicos de [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), gratuitos para uso no comercial.

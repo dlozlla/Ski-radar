@@ -10,9 +10,15 @@
 <body>
 <header>
   <h1>Ski Radar</h1>
-  <button id="add" type="button">Añadir estaciones</button>
+  <div class="actions"><button id="logout" type="button" class="ghost" hidden>Salir</button><button id="add" type="button" hidden>Añadir estaciones</button></div>
 </header>
 <p id="demo" class="banner" hidden>Modo demo: la meteorología es inventada, no la uses para decidir nada.</p>
+<form id="login" class="panel" hidden>
+  <h2>Entrar</h2>
+  <label>Contraseña <input name="password" type="password" autocomplete="current-password" required></label>
+  <p id="login-error" role="alert"></p>
+  <button>Entrar</button>
+</form>
 <main>
   <div class="filters">
     <label>Modelo de predicción <select id="model"></select></label>

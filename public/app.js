@@ -1,3 +1,9 @@
+import { MODELS } from './lib/models.js';
+import { SNOW_TYPES, POWDER } from './lib/conditions.js';
+import { RESORTS, todayLocal } from './lib/resorts.js';
+import { remote, demo, LoginNeeded } from './source.js';
+
+const source = new URLSearchParams(location.search).has('demo') ? demo : remote;
 const $ = (s) => document.querySelector(s);
 /** Crea un elemento. Los textos siempre entran como nodos de texto, nunca como HTML. */
 function el(tag, props = {}, ...kids) {
@@ -11,13 +17,6 @@ function el(tag, props = {}, ...kids) {
   n.append(...kids.flat().filter((x) => x != null && x !== false));
   return n;
 }
-async function api(path, method = 'GET', body) {
-  const r = await fetch(`/api/${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error);
-  return data;
-}
-
 const SKY = {
   sol: ['☀️', 'Despejado'], intervalos: ['⛅', 'Intervalos nubosos'], nublado: ['☁️', 'Nublado'], niebla: ['🌫️', 'Nube baja o niebla'],
   nieve_debil: ['🌨️', 'Nieve débil'], nevada: ['❄️', 'Nevada'], ventisca: ['🌬️', 'Ventisca'], lluvia: ['🌧️', 'Lluvia'], mixto: ['🌧️', 'Lluvia y nieve'],
@@ -36,30 +35,35 @@ const when = (iso) => new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 
 const num = (x) => x.toLocaleString('es-ES');
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
-let cat; let followed = [];
+let followed = [];
 const saved = (() => { try { return JSON.parse(localStorage.getItem('ski-radar')) ?? {}; } catch { return {}; } })();
 const ui = { model: 'best_match', band: 'media', resort: null, date: null, ...saved, date: null };
 const persist = () => { try { localStorage.setItem('ski-radar', JSON.stringify({ model: ui.model, band: ui.band, resort: ui.resort })); } catch { /* sin almacenamiento */ } };
 
-const modelName = (id) => cat.models.find((m) => m.id === id).name;
-const snow = (k) => cat.snowTypes[k];
-const daysOf = (f, model = ui.model, band = ui.band) => f?.report?.models[model]?.[band] ?? [];
+const modelName = (id) => MODELS.find((m) => m.id === id).name;
+const snow = (k) => SNOW_TYPES[k];
+// Una captura de anoche empieza ayer: se ocultan los días ya pasados
+const daysOf = (f, model = ui.model, band = ui.band) => { const today = todayLocal(); return (f?.report?.models[model]?.[band] ?? []).filter((d) => d.date >= today); };
 const current = () => followed.find((f) => f.resort.id === ui.resort);
 
 function set(change) { Object.assign(ui, change); persist(); render(); }
 
+function fail(e) {
+  if (e instanceof LoginNeeded) { showLogin(true); return; }
+  $('#status').textContent = `No se ha podido completar: ${e.message}`;
+}
+/** Hace un cambio y vuelve a cargar los datos. */
 async function act(message, fn) {
   $('#status').textContent = message;
   document.body.setAttribute('aria-busy', 'true'); $('main').classList.add('busy');
-  try { followed = await fn(); $('#status').textContent = ''; } catch (e) { $('#status').textContent = `No se ha podido completar: ${e.message}`; }
+  try { await fn(); await load(); $('#status').textContent = ''; } catch (e) { fail(e); }
   document.body.removeAttribute('aria-busy'); $('main').classList.remove('busy');
-  render();
 }
 
 function render() {
   W = innerWidth < 760 ? 340 : 520;
   if (!current()) ui.resort = followed[0]?.resort.id ?? null;
-  const m = cat.models.find((x) => x.id === ui.model) ?? cat.models[0];
+  const m = MODELS.find((x) => x.id === ui.model) ?? MODELS[0];
   ui.model = m.id;
   $('#model').value = m.id;
   $('#model-note').textContent = `${m.org}. ${m.note}`;
@@ -74,7 +78,7 @@ function renderRadar() {
     box.replaceChildren(el('div', { class: 'panel' }, el('h2', {}, 'Aún no sigues ninguna estación'), el('p', { class: 'muted' }, 'Añade una o varias y empezaremos a guardar su previsión cada 6 horas.')));
     return;
   }
-  const dates = [...new Set(followed.flatMap((f) => (f.report ? f.report.models.best_match.media.map((d) => d.date) : [])))].sort();
+  const dates = [...new Set(followed.flatMap((f) => (f.report ? Object.keys(f.report.models).flatMap((m) => daysOf(f, m, 'media').map((d) => d.date)) : [])))].sort();
   const row = (f) => {
     const days = daysOf(f);
     return el('tr', { 'aria-current': f.resort.id === ui.resort && 'true' },
@@ -105,26 +109,24 @@ function renderDetail() {
   const { resort, report } = f;
   const band = report?.bands.find((b) => b.id === ui.band);
   const head = el('div', { class: 'title' },
-    el('div', {}, el('h2', {}, resort.name), el('div', { class: 'muted' }, `${resort.region}, de ${num(resort.base)} a ${num(resort.top)} m`, report && `. Actualizado el ${when(report.fetchedAt)}`)),
+    el('div', {}, el('h2', {}, resort.name), el('div', { class: 'muted' }, `${resort.region}, de ${num(resort.base)} a ${num(resort.top)} m`, report && `. Actualizado el ${when(f.fetchedAt)}${f.live ? ', en directo desde tu navegador' : ''}`)),
     el('div', {},
-      el('button', { type: 'button', class: 'ghost', onclick: () => act('Actualizando…', () => api(`followed/${resort.id}/refresh`, 'POST', {})) }, 'Actualizar'),
-      el('button', { type: 'button', class: 'ghost', onclick: () => confirm(`¿Dejar de seguir ${resort.name}?`) && act('', () => api(`followed/${resort.id}`, 'DELETE')) }, 'Dejar de seguir')));
-  const error = f.error && el('p', { class: 'error' }, `La última actualización ha fallado: ${f.error}. ${report ? 'Se muestran los datos anteriores.' : 'Se reintentará cada 15 minutos.'}`);
-  if (!report) { box.replaceChildren(head, error || el('p', { class: 'muted' }, 'Descargando la primera previsión…')); return; }
+      el('button', { type: 'button', class: 'ghost', onclick: () => act('Actualizando…', () => source.refresh(f.id)) }, 'Actualizar'),
+      el('button', { type: 'button', class: 'ghost', onclick: () => confirm(`¿Dejar de seguir ${resort.name}?`) && act('', () => source.unfollow(f.id)) }, 'Dejar de seguir')));
+  const error = f.error && el('p', { class: 'error' }, `La última descarga del servidor ha fallado: ${f.error}. ${f.live ? 'Tu navegador ha pedido los datos por su cuenta, pero esta consulta no queda guardada en el seguimiento.' : report ? 'Se muestran los últimos datos guardados.' : 'Se reintentará dentro de una hora.'}`);
+  if (!report) { box.replaceChildren(head, error || el('p', { class: 'muted' }, 'Aún no hay previsión para esta estación.')); return; }
 
   const days = daysOf(f);
   const day = days.find((d) => d.date === ui.date);
   const best = days.length && days.reduce((a, b) => (b.score > a.score ? b : a));
   const summary = best && el('p', {}, `Mejor día según ${modelName(ui.model)}: `, el('strong', {}, longDay(best.date)), `, nota ${best.score} con nieve ${snow(best.piste).name.toLowerCase()}. En ${days.length} días caerían ${num(Math.round(days.reduce((s, d) => s + d.snow, 0)))} cm a ${num(band.elevation)} m${days.length < 15 ? ` (este modelo no llega más allá)` : ''}.`);
-  const evo = el('div', { class: 'panel' });
   box.replaceChildren(...[head, error, summary,
     el('div', { class: 'panel day' }, day ? dayPanel(day, f) : el('p', {}, `${modelName(ui.model)} no llega al ${ui.date ? longDay(ui.date) : 'día elegido'}.`), modelsPanel(f)),
     el('section', { class: 'grid2' },
       el('div', { class: 'panel' }, el('h3', {}, `Nieve nueva por día a ${num(band.elevation)} m (cm)`), snowChart(days)),
       el('div', { class: 'panel' }, el('h3', {}, 'Espesor estimado por altitud (cm)'), depthChart(f))),
     el('section', { class: 'panel' }, el('h3', {}, 'Día a día'), daysTable(days, f)),
-    el('section', { class: 'grid2' }, evo, obsPanel(f))].filter(Boolean));
-  renderEvolution(evo, f);
+    el('section', { class: 'grid2' }, evolutionPanel(f), obsPanel(f))].filter(Boolean));
 }
 
 function dayPanel(d, f) {
@@ -139,7 +141,7 @@ function dayPanel(d, f) {
     el('dl', {},
       item('En pista', P.name, P.text),
       item('Fuera de pista', O.name, d.off === 'insuficiente' ? 'Menos de 30 cm de nieve natural.' : O.text),
-      item('Nieve virgen', cat.powder[d.powder.level], `Unos ${d.powder.cm} cm sin transformar${why}.`),
+      item('Nieve virgen', POWDER[d.powder.level], `Unos ${d.powder.cm} cm sin transformar${why}.`),
       item('Recién caída', `${d.fresh24} cm en 24 h`, `${d.fresh72} cm en 72 h, ya asentada, a las 10 h.`),
       item('Espesor', `${d.depth} cm`),
       item('Tiempo', `${icon} ${sky}`, `De ${d.tMin} a ${d.tMax} °C${d.rain >= 0.5 ? `, ${num(d.rain)} mm de lluvia` : ''}.`),
@@ -148,7 +150,7 @@ function dayPanel(d, f) {
 }
 
 function modelsPanel(f) {
-  const rows = cat.models.map((m) => [m, daysOf(f, m.id).find((d) => d.date === ui.date)]);
+  const rows = MODELS.map((m) => [m, daysOf(f, m.id).find((d) => d.date === ui.date)]);
   const c = f.report.consensus[ui.band].find((x) => x.date === ui.date);
   const range = ([a, b], u) => (a === b ? `${num(a)} ${u}` : `entre ${num(a)} y ${num(b)} ${u}`);
   return el('div', {}, el('h3', {}, 'Qué dice cada modelo ese día'),
@@ -170,29 +172,36 @@ function daysTable(days, f) {
       el('td', {}, el('button', { type: 'button' }, shortDay(d.date))),
       el('td', { class: 'n' }, String(d.score)), el('td', {}, SKY[d.sky].join(' ')), el('td', { class: 'n' }, `${d.tMin} / ${d.tMax} °C`),
       el('td', { class: 'n' }, `${d.gust} km/h`), el('td', { class: 'n' }, `${num(d.snow)} cm`), el('td', { class: 'n' }, `${d.depth} cm`),
-      el('td', {}, snow(d.piste).name), el('td', {}, snow(d.off).name), el('td', {}, cat.powder[d.powder.level]),
+      el('td', {}, snow(d.piste).name), el('td', {}, snow(d.off).name), el('td', {}, POWDER[d.powder.level]),
       el('td', {}, cap(con.find((c) => c.date === d.date).confidence)))))));
 }
 
-async function renderEvolution(box, f) {
+const compared = new Map(); // estación -> capturas ya calculadas
+function evolutionPanel(f) {
   const title = el('h3', {}, 'Cómo ha ido cambiando la previsión');
-  if (!ui.date) { box.replaceChildren(title); return; }
-  const query = new URLSearchParams({ model: ui.model, band: ui.band, date: ui.date });
-  let ev = [];
-  try { ev = await api(`followed/${f.resort.id}/evolution?${query}`); } catch { /* se muestra vacío */ }
-  box.replaceChildren(title, el('p', { class: 'muted' }, `Para el ${longDay(ui.date)}, según ${modelName(ui.model)}. Se guarda una captura cada 6 horas${ev.length < 2 ? '; aún no hay con qué comparar' : ''}.`),
-    el('div', { class: 'scroll' }, el('table', { class: 'data' },
+  const runs = compared.get(f.id);
+  if (!runs) {
+    const button = el('button', { type: 'button', class: 'ghost', onclick: async () => {
+      button.disabled = true;
+      try { compared.set(f.id, await source.compare(f)); render(); } catch (e) { fail(e); button.disabled = false; }
+    } }, 'Comparar con días anteriores');
+    return el('div', { class: 'panel' }, title, el('p', { class: 'muted' }, 'Mira qué decían las previsiones de los últimos días para el día que tienes seleccionado.'), button);
+  }
+  const rows = runs.map((r) => [r.fetchedAt, r.report.models[ui.model]?.[ui.band].find((d) => d.date === ui.date)]).filter(([, d]) => d);
+  return el('div', { class: 'panel' }, title,
+    el('p', { class: 'muted' }, `Para el ${longDay(ui.date)}, según ${modelName(ui.model)}. ${rows.length < 2 ? 'Aún no hay con qué compararla.' : 'Se muestra la última captura de cada día.'}`),
+    rows.length > 0 && el('div', { class: 'scroll' }, el('table', { class: 'data' },
       el('thead', {}, el('tr', {}, ['Captura', 'Nota', 'Nieve', 'Espesor', 'En pista'].map((h, i) => el('th', { class: i > 0 && i < 4 && 'n' }, h)))),
-      el('tbody', {}, ev.slice(0, 8).map((e) => el('tr', {}, el('td', {}, when(e.fetchedAt)), el('td', { class: 'n' }, String(e.score)), el('td', { class: 'n' }, `${num(e.snow)} cm`), el('td', { class: 'n' }, `${e.depth} cm`), el('td', {}, snow(e.piste).name)))))));
+      el('tbody', {}, rows.map(([at, d]) => el('tr', {}, el('td', {}, when(at)), el('td', { class: 'n' }, String(d.score)), el('td', { class: 'n' }, `${num(d.snow)} cm`), el('td', { class: 'n' }, `${d.depth} cm`), el('td', {}, snow(d.piste).name)))))));
 }
 
 function obsPanel(f) {
-  const today = f.report.today; const id = f.resort.id;
+  const today = todayLocal(); const id = f.id;
   const input = (name, label, p) => el('label', {}, label, el('input', { name, required: true, ...p }));
   const form = el('form', { class: 'obs', onsubmit: (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(e.target));
-    act('Recalculando…', () => api(`followed/${id}/observations`, 'POST', { date: v.date, min: +v.min, max: +v.max }));
+    act('Recalculando…', () => source.observe(id, { date: v.date, min: +v.min, max: +v.max }));
   } },
   input('date', 'Día', { type: 'date', max: today, value: today }),
   input('min', 'Mínimo (cm)', { type: 'number', min: 0, max: 1000, inputmode: 'numeric' }),
@@ -202,7 +211,7 @@ function obsPanel(f) {
     el('p', { class: 'muted' }, 'El cálculo no conoce la nieve producida ni la acumulada por el viento. Si apuntas los espesores del parte, partirá de ellos.'), form,
     f.observations.length > 0 && el('table', { class: 'data' }, el('tbody', {}, f.observations.slice(0, 5).map((o) => el('tr', {},
       el('td', {}, shortDay(o.date)), el('td', { class: 'n' }, `de ${num(o.min)} a ${num(o.max)} cm`),
-      el('td', { class: 'n' }, el('button', { type: 'button', onclick: () => act('Recalculando…', () => api(`followed/${id}/observations/${o.date}`, 'DELETE')) }, 'Quitar')))))));
+      el('td', { class: 'n' }, el('button', { type: 'button', onclick: () => act('Recalculando…', () => source.unobserve(id, o.date)) }, 'Quitar')))))));
 }
 
 // ---- Gráficas ----
@@ -268,27 +277,38 @@ function depthChart(f) {
 }
 
 // ---- Arranque ----
+function showLogin(on) {
+  $('#login').hidden = !on; $('main').hidden = on; $('#add').hidden = on; $('#logout').hidden = on || source.demo;
+  if (on) $('#login input').focus();
+}
+$('#login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const error = $('#login-error'); error.textContent = '';
+  try { await source.login(new FormData(e.target).get('password')); e.target.reset(); start(); } catch (err) { error.textContent = err.message; }
+});
+$('#logout').addEventListener('click', async () => { try { await source.logout(); followed = []; compared.clear(); showLogin(true); } catch (e) { fail(e); } });
 $('#model').addEventListener('change', (e) => set({ model: e.target.value }));
 $('#add').addEventListener('click', () => {
-  const free = cat.resorts.filter((r) => !followed.some((f) => f.resort.id === r.id));
+  const free = RESORTS.filter((r) => !followed.some((f) => f.id === r.id));
   $('#options').replaceChildren(...(free.length ? free.map((r) => el('label', {}, el('input', { type: 'checkbox', value: r.id }), el('span', {}, r.name, el('span', { class: 'muted' }, ` ${r.region}`)))) : [el('p', {}, 'Ya sigues todas las estaciones del catálogo.')]));
   $('#picker').returnValue = ''; $('#picker').showModal();
 });
 $('#picker').addEventListener('close', () => {
   const ids = [...document.querySelectorAll('#options input:checked')].map((i) => i.value);
-  if ($('#picker').returnValue === 'ok' && ids.length) { ui.resort = ids[0]; act('Descargando previsiones…', () => api('followed', 'POST', { ids })); }
+  if ($('#picker').returnValue === 'ok' && ids.length) { ui.resort = ids[0]; act('Descargando previsiones…', () => source.follow(ids)); }
 });
 
 async function load() {
-  followed = await api('followed');
+  followed = await source.load();
+  compared.clear();
   render();
-  if (followed.some((f) => !f.report && !f.error)) setTimeout(load, 2000);
 }
-try {
-  cat = await api('catalog');
-  $('#demo').hidden = !cat.demo;
-  $('#model').append(...cat.models.map((m) => el('option', { value: m.id }, m.name)));
-  await load();
-  // Refresca la pantalla sin interrumpir a quien esté rellenando el parte
-  setInterval(() => { if (!document.hidden && !document.activeElement?.closest('form')) load().catch(() => {}); }, 10 * 60e3);
-} catch (e) { $('#status').textContent = `No se ha podido cargar la aplicación: ${e.message}`; }
+async function start() {
+  $('#status').textContent = 'Cargando…';
+  try { await load(); showLogin(false); $('#status').textContent = ''; } catch (e) { showLogin(false); fail(e); }
+}
+$('#demo').hidden = !source.demo;
+$('#model').append(...MODELS.map((m) => el('option', { value: m.id }, m.name)));
+start();
+// Refresca la pantalla sin interrumpir a quien esté rellenando el parte
+setInterval(() => { if (!document.hidden && !$('main').hidden && !document.activeElement?.closest('form')) load().catch(() => {}); }, 30 * 60e3);

@@ -5,10 +5,15 @@
   "type": "module",
   "private": true,
   "license": "Apache-2.0",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning server.js",
-    "demo": "DEMO=1 PORT=3001 npm start",
-    "test": "node --disable-warning=ExperimentalWarning --test"
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

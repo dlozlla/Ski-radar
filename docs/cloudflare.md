@@ -1,0 +1,76 @@
+# Ski Radar en Cloudflare
+
+## Cómo encajan las piezas
+
+```
+                 cada 10 min
+ Cron Trigger ───────────────► Worker ──── descarga ────► Open-Meteo
+                                 │ ▲                          ▲
+                          guarda ▼ │ lee                      │ plan B, si la
+                                 D1                           │ captura falta o es vieja
+                                   │ /api/...                 │
+ Archivos estáticos ─────────► Tu navegador ──────────────────┘
+ (HTML, CSS, JS)                calcula la nieve
+```
+
+### Archivos estáticos (`public/`)
+La página en sí. Cloudflare la sirve desde el centro de datos más cercano, sin ejecutar código. El archivo `_headers` añade cabeceras de seguridad: entre ellas, la página solo puede conectarse a tu Worker y a Open-Meteo.
+
+### Worker (`src/worker.js`)
+Un programa que no vive en un servidor fijo: Cloudflare lo arranca cuando hace falta y lo para después. Tiene dos entradas:
+
+- `fetch`: responde a las peticiones que no son un archivo, es decir, `/api/...`.
+- `scheduled`: la ejecuta el reloj.
+
+El plan gratuito da **10 ms de CPU por ejecución**. Esperar a la red no cuenta, pero interpretar los datos y simular la nieve sí, y no cabría. Por eso el Worker guarda la respuesta de Open-Meteo como texto y el cálculo lo hace tu navegador.
+
+### Cron Trigger
+El reloj. Está en `wrangler.jsonc`: `*/10 * * * *` significa «cada 10 minutos». Cada vez se hace como mucho **una** descarga, la más atrasada (`src/jobs.js`). La previsión de cada estación se renueva cada 6 horas y el historial de nieve cada 24. Son 5 descargas al día por estación, así que hay sitio para unas 28 estaciones.
+
+### D1 (`src/db.js`)
+SQLite gestionado por Cloudflare. Guarda las estaciones que sigues, las capturas de los últimos 14 días y los partes que apuntas. El Worker la recibe como `env.DB`: esa conexión se llama *binding* y evita tener direcciones o claves en el código.
+
+Las tablas se crean solas en el primer uso. En proyectos mayores se usan *migraciones*, archivos SQL numerados.
+
+### Secreto `APP_PASSWORD` (`src/auth.js`)
+Tu contraseña de acceso. Se guarda cifrada en Cloudflare, nunca en GitHub. Si falta, la app no deja entrar a nadie.
+
+### Wrangler y Workers Builds
+Wrangler es la herramienta de línea de comandos de Cloudflare, y `wrangler.jsonc` describe todo lo anterior. Workers Builds la ejecuta por ti cada vez que cambia la rama de producción en GitHub.
+
+## Primer despliegue, solo con el navegador
+
+Los nombres del panel pueden variar un poco.
+
+1. Crea una cuenta en <https://dash.cloudflare.com/sign-up>. El plan gratuito basta.
+2. Ve a **Workers & Pages → Create application** y elige importar un repositorio de GitHub. Autoriza el acceso a `Ski-radar`.
+3. Comprueba la configuración:
+   - Nombre: `ski-radar`. Tiene que coincidir con el de `wrangler.jsonc`.
+   - Rama de producción: la que contenga este código.
+   - Comando de compilación: vacío.
+   - Comando de despliegue: `npx wrangler deploy`.
+4. Despliega. En este paso se crean el Worker, la base de datos y la tarea programada.
+5. En el Worker, abre **Settings → Variables and Secrets → Add**. Tipo **Secret**, nombre `APP_PASSWORD` y una contraseña larga, de 16 caracteres o más, que no uses en otro sitio. Pulsa **Deploy**.
+6. Abre la dirección `https://ski-radar.<tu-subdominio>.workers.dev` y entra.
+7. San Isidro puede tardar unos 20 minutos en tener sus dos primeras descargas. Con **Actualizar** las pides al momento.
+
+En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**.
+
+## Para curiosear
+
+- **Logs** del Worker: cada ejecución del reloj y los errores de descarga.
+- **Metrics**: compara el tiempo de CPU con el límite de 10 ms.
+- **Storage & Databases → D1 → Console**: prueba `SELECT resort, forecast_at, forecast_error FROM followed;` o `SELECT resort, count(*), max(fetched_at) FROM captures GROUP BY resort;`
+
+## Si algo falla
+
+| Síntoma | Qué mirar |
+|---|---|
+| «Falta configurar el secreto APP_PASSWORD» | Paso 5, y que hayas pulsado Deploy |
+| «Open-Meteo respondió 429» | Cupo agotado. La página pide los datos por su cuenta y el Worker lo reintenta cada hora |
+| «Exceeded CPU time limit» en los logs | El Worker ha pasado de 10 ms: hay que revisar `src/jobs.js` |
+| El despliegue falla al crear D1 | El token del despliegue puede no tener permiso de edición de D1. Se añade en **My Profile → API Tokens** |
+
+## Límites gratuitos
+
+Consultados en diciembre de 2026: [Workers](https://developers.cloudflare.com/workers/platform/limits/), 100.000 peticiones al día y 5 tareas programadas; [D1](https://developers.cloudflare.com/d1/platform/limits/), 500 MB por base de datos. Cada captura ocupa unos 0,25 MB, así que cada estación necesita unos 14 MB.

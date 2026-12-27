@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPack, simulate, snowFraction, depthOf, calibrate } from '../src/snow.js';
-import { summarizeDays } from '../src/conditions.js';
+import { createPack, simulate, snowFraction, depthOf, calibrate } from '../public/lib/snow.js';
+import { summarizeDays } from '../public/lib/conditions.js';
 
 const hours = (days, f, start = '2027-01-01') => Array.from({ length: days * 24 }, (_, i) => {
   const t = new Date(Date.parse(`${start}T00:00Z`) + i * 3600e3).toISOString().slice(0, 16);

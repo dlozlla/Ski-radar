@@ -1,0 +1,94 @@
+// De dónde salen los datos: del Worker (normal) o inventados en el navegador (?demo).
+import { buildReport } from './lib/report.js';
+import { weatherUrl, toWeather, historyEnd } from './lib/openmeteo.js';
+import { resortById, todayLocal } from './lib/resorts.js';
+import { demoWeather } from './lib/demo.js';
+
+const FRESH_MS = 7 * 3600e3;
+const MAX_COMPARE = 7;
+export class LoginNeeded extends Error {}
+
+const yesterdayOf = (day) => new Date(Date.parse(`${day}T12:00Z`) - 864e5).toISOString().slice(0, 10);
+/** Los partes posteriores a una captura no deben influir en lo que decía entonces. */
+const report = (resort, weather, observations) => buildReport(resort, weather, observations.filter((o) => o.date <= weather.today));
+/** La captura más reciente de cada día. */
+function onePerDay(captures) {
+  const seen = new Set();
+  return captures.filter((c) => { const d = todayLocal(new Date(c.fetchedAt)); return !seen.has(d) && seen.add(d); }).slice(0, MAX_COMPARE);
+}
+
+async function getJson(url, options) {
+  const r = await fetch(url, options);
+  const data = await r.json().catch(() => null);
+  if (r.status === 401 && !url.endsWith('/login')) throw new LoginNeeded();
+  if (!r.ok || !data) throw new Error(data?.error ?? data?.reason ?? `el servidor respondió ${r.status}`);
+  return data;
+}
+
+export const remote = {
+  demo: false,
+  call: (path, method = 'GET', body) => getJson(`/api/${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }),
+  login(password) { return this.call('login', 'POST', { password }); },
+  logout() { return this.call('logout', 'POST', {}); },
+
+  async load() {
+    const list = await this.call('state');
+    return Promise.all(list.map(async (f) => {
+      const resort = resortById(f.id);
+      const out = { ...f, resort, report: null, live: false };
+      try { Object.assign(out, await this.current(resort, f)); } catch (e) { if (e instanceof LoginNeeded) throw e; out.error ??= e.message; }
+      return out;
+    }));
+  },
+  /** Usa la última captura. Si falta o es vieja, pregunta a Open-Meteo directamente desde el navegador. */
+  async current(resort, f) {
+    const direct = (kind) => getJson(weatherUrl(resort, kind));
+    const latest = f.captures[0];
+    let forecast; let fetchedAt; let live = false;
+    if (!latest || Date.now() - Date.parse(latest.fetchedAt) > FRESH_MS) {
+      try { forecast = await direct('forecast'); fetchedAt = new Date().toISOString(); live = true; } catch (e) { if (!latest) throw e; }
+    }
+    if (!forecast) { forecast = await this.call(`captures/${latest.id}`); fetchedAt = latest.fetchedAt; }
+
+    const today = forecast[0].hourly.time[0].slice(0, 10);
+    let history = f.historyAt && await this.call(`history/${f.id}`);
+    if (!history || historyEnd(history) < yesterdayOf(today)) {
+      try { history = await direct('history'); } catch (e) { if (!history) throw e; }
+    }
+    return { report: report(resort, toWeather(history, forecast), f.observations), history, fetchedAt, live };
+  },
+  async compare(f) {
+    return Promise.all(onePerDay(f.captures).map(async (c) => ({
+      fetchedAt: c.fetchedAt, report: report(f.resort, toWeather(f.history, await this.call(`captures/${c.id}`)), f.observations),
+    })));
+  },
+
+  async follow(ids) {
+    await this.call('followed', 'POST', { ids });
+    await Promise.all(ids.map((id) => this.refresh(id)));
+  },
+  unfollow(id) { return this.call(`followed/${id}`, 'DELETE'); },
+  refresh(id) { return Promise.all(['history', 'forecast'].map((kind) => this.call(`followed/${id}/refresh`, 'POST', { kind }))); },
+  observe(id, o) { return this.call(`followed/${id}/observations`, 'POST', o); },
+  unobserve(id, date) { return this.call(`followed/${id}/observations/${date}`, 'DELETE'); },
+};
+
+const demoList = [{ id: 'san-isidro', observations: [] }];
+const demoItem = (id) => demoList.find((f) => f.id === id);
+export const demo = {
+  demo: true,
+  async load() {
+    return demoList.map((f) => {
+      const resort = resortById(f.id);
+      return { ...f, resort, error: null, live: false, fetchedAt: new Date().toISOString(), report: report(resort, demoWeather(resort), f.observations) };
+    });
+  },
+  async compare(f) {
+    return [0, 1, 2, 3, 4].map((n) => ({ fetchedAt: new Date(Date.now() - n * 864e5).toISOString(), report: report(f.resort, demoWeather(f.resort, n), f.observations) }));
+  },
+  async follow(ids) { ids.forEach((id) => demoList.push({ id, observations: [] })); },
+  async unfollow(id) { demoList.splice(demoList.findIndex((f) => f.id === id), 1); },
+  async refresh() {},
+  async observe(id, o) { const f = demoItem(id); f.observations = [o, ...f.observations.filter((x) => x.date !== o.date)]; },
+  async unobserve(id, date) { const f = demoItem(id); f.observations = f.observations.filter((x) => x.date !== date); },
+};
