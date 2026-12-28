@@ -59,20 +59,22 @@ export function buildReport(resort, weather, observations = []) {
   return { today: weather.today, bands, models, consensus, checks, trail };
 }
 
+/**
+ * Compara los modelos día a día: entre qué valores se mueven la nieve nueva y la nota, y en `split`, en cuál no coinciden.
+ * Cuenta como desacuerdo lo que cambia los planes: 30 puntos de nota, o 10 cm de nieve si el modelo que menos da
+ * no llega a un tercio del que más (entre 15 y 30 cm, el plan es el mismo).
+ */
 export function agreement(models, band) {
   const dates = [...new Set(Object.values(models).flatMap((m) => m[band].map((d) => d.date)))].sort();
   return dates.map((date, lead) => {
-    // "Automático" no cuenta: es una mezcla de los demás
-    const ds = Object.entries(models).filter(([id]) => id !== AUTO)
-      .map(([, m]) => m[band].find((d) => d.date === date)).filter(Boolean);
-    const range = (f) => (ds.length ? [Math.min(...ds.map(f)), Math.max(...ds.map(f))] : null);
-    const snow = range((d) => d.snow); const sc = range((d) => d.score);
-    let conf = 100 - 4.5 * lead;
-    if (snow) conf -= Math.min(30, 1.5 * (snow[1] - snow[0])) + Math.min(20, 0.5 * (sc[1] - sc[0]));
-    if (ds.length < 2) conf -= 10;
-    return {
-      date, models: ds.length, snow, depth: range((d) => d.depth), score: sc,
-      confidence: conf < 45 || tierOf(lead) === 2 ? 'baja' : conf < 70 || tierOf(lead) === 1 ? 'media' : 'alta',
-    };
+    const days = Object.entries(models).map(([id, m]) => [id, m[band].find((d) => d.date === date)]).filter(([, d]) => d);
+    const range = (key) => [Math.min, Math.max].map((f) => Math.round(f(...days.map(([, d]) => d[key]))));
+    const snow = range('snow'); const score = range('score');
+    const [dSnow, dScore] = [snow, score].map(([a, b]) => b - a);
+    const split = { snow: dSnow >= 10 && snow[0] < snow[1] / 3, score: dScore >= 30 };
+    const own = days.filter(([id]) => id !== AUTO).length; // «Automático» no es una opinión más: mezcla las otras
+    const points = 100 - 4.5 * lead - 1.5 * (dSnow + dScore) - (own < 2 ? 10 : 0); // desde el octavo día no pasa de 70
+    const low = split.snow || split.score || tierOf(lead) === 2;
+    return { date, models: own, snow, score, split, confidence: low ? 'baja' : points > 70 ? 'alta' : 'media' };
   });
 }

@@ -5,8 +5,12 @@ import { el, leadOf, num, span } from './dom.js';
 import { ui, levelClass } from './state.js';
 import { icon } from './icons.js';
 
-/** Nota sobre su color. */
-export const chip = (score, extra, props) => el('span', { class: `chip ${levelClass(score)} ${extra || ''}`, ...props }, String(score));
+/** Nota sobre su color. Hueca y con borde discontinuo si los modelos no coinciden en ella. */
+export const chip = (score, { split, best, ...props } = {}) => el('span', { class: ['chip', levelClass(score), split && 'split', best && 'top-day'].filter(Boolean).join(' '), ...props }, String(score));
+/** Lo que está en duda un día: «0–31 cm de nieve y nota 28–97». Vacío si los modelos coinciden. */
+export const doubt = ({ split, snow, score }) => [split.snow && `${span(snow, ' cm')} de nieve`, split.score && `nota\u00a0${span(score)}`].filter(Boolean).join(' y ');
+/** Leyenda de lo que se dibuja con borde discontinuo. */
+export const doubtKey = () => el('span', { class: 'key' }, el('i', { class: 'sample' }), 'Los modelos no coinciden: puede cambiar');
 
 /** De un parte de antes de ayer no se puede decir si la estación está abierta. */
 export const isRecent = (b) => b != null && leadOf(b.date) > -2;

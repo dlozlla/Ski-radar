@@ -33,9 +33,16 @@ Para cada estación, a tres altitudes (base, media y cima) y con cada modelo met
 - Nieve nueva, espesor, tiempo, viento y una nota de 0 a 100.
 - **Noche previa, mañana y tarde** de cada uno de los próximos 6 días: tiempo, temperatura, sensación térmica, nieve, lluvia, cota de nieve y viento.
 
-Cada jornada va de cierre a cierre, de las 18 h de la víspera a las 18 h: lo que nieva por la noche cuenta para la mañana siguiente, que es cuando se esquía. El icono del tiempo, en cambio, es el de las horas de esquí (9 a 17 h). Por eso puede haber un día de sol con mucha nieve nueva: una luna avisa de que casi toda cae antes de abrir.
+Cada jornada va de cierre a cierre, de las 18 h de la víspera a las 18 h: lo que nieva por la noche cuenta para la mañana siguiente, que es cuando se esquía. El icono del tiempo, en cambio, es el de las horas de esquí (9 a 17 h). Por eso puede haber un día de sol con mucha nieve nueva: una luna avisa de que la mayor parte cae antes de abrir.
 
-La **fiabilidad** baja con el plazo y con el desacuerdo entre modelos. Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France.
+Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. La **fiabilidad** baja con el plazo y con el desacuerdo entre ellos.
+
+La semana avisa cuando los modelos **no coinciden** en algo que cambia los planes:
+
+- **La nota**, si hay 30 puntos o más entre el que da más y el que da menos: sale hueca y con borde discontinuo.
+- **La nieve nueva**, si hay 10 cm o más y el que da menos no llega a un tercio del que da más: sale la horquilla, por ejemplo «0–31 cm», y la barra solo se rellena hasta lo que dan todos.
+
+Esos días la fiabilidad es baja. Si le pasa al mejor día de la semana, se dice arriba.
 
 ## El parte de la estación
 

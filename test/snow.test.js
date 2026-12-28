@@ -105,6 +105,25 @@ test('el detalle baja con la antelación', () => {
   assert.ok(c.slice(10).every((x) => x.confidence === 'baja'));
 });
 
+test('avisa de en qué no coinciden los modelos', () => {
+  const one = ([snow, score]) => ({ media: [{ date: '2027-01-01', snow, score }] });
+  const compare = (a, b) => { const [c] = agreement({ a: one(a), b: one(b) }, 'media'); return [c.split.snow, c.split.score, c.confidence]; };
+  assert.deepEqual(compare([31, 97], [0.4, 28]), [true, true, 'baja']);
+  assert.deepEqual(compare([14, 97], [0, 91]), [true, false, 'baja']); // la nieve cambia, la nota no
+  assert.deepEqual(compare([0, 70], [0, 40]), [false, true, 'baja']);
+  assert.deepEqual(compare([0, 69], [0, 40]), [false, false, 'media']);
+  assert.deepEqual(compare([9, 80], [0, 80]), [false, false, 'alta']);
+  assert.deepEqual(compare([9.6, 80], [0.4, 80]), [true, false, 'baja']); // se compara lo que se enseña: 0–10 cm
+  assert.deepEqual(compare([30, 80], [10, 80]), [false, false, 'media']); // bastante nieve con los dos
+  assert.deepEqual(compare([31, 80], [10, 80]), [true, false, 'baja']);
+});
+
+test('«Automático» cuenta para la horquilla, pero no como un modelo más', () => {
+  const m = (snow) => ({ media: [{ date: '2027-01-01', snow, score: 80 }] });
+  const [c] = agreement({ best_match: m(20), gfs_seamless: m(1) }, 'media');
+  assert.deepEqual([c.models, c.snow, c.split.snow], [1, [1, 20], true]);
+});
+
 const runWith = (observed, hs) => summarizeDays(simulate(createPack(80), hs, { observed, elevation: 1800 }), hs[0].time.slice(0, 10));
 
 test('el estado del parte se arrastra a los días siguientes hasta que algo lo cambia', () => {

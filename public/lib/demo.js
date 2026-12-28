@@ -11,10 +11,12 @@ const SCRIPT = [
   [-2, 0, 20, 10], [1, 0, 25, 15], [4, 0, 30, 20], [5, 0, 35, 40], [3, 16, 85, 100],
   [-5, 1, 60, 80], [-6, 0, 30, 30], [-4, 12, 35, 90], [-4, 2, 30, 60], [-2, 0, 25, 30],
 ];
+// Los modelos con sesgo negativo no ven la nevada de esa noche, sino lluvia al día siguiente: así se ve el aviso de que no coinciden
+const OTHER = { 3: [-7, 0, 30, 40], 4: [4, 10, 60, 100] };
 
 function hoursFor(dates, dz, bias) {
   return dates.flatMap(({ date, i, lead }) => {
-    const s = SCRIPT[i] ?? [Math.sin(i / 5) * 4 - 1, i % 6 === 0 ? 18 : 0, 30, i % 6 === 0 ? 95 : 35];
+    const s = (bias < 0 && OTHER[i]) || SCRIPT[i] || [Math.sin(i / 5) * 4 - 1, i % 6 === 0 ? 18 : 0, 30, i % 6 === 0 ? 95 : 35];
     const drift = bias * Math.min(1, Math.max(0, lead) / 10);
     return Array.from({ length: 24 }, (_, h) => {
       const sun = Math.max(0, Math.sin(((h - 8) / 10) * Math.PI));
