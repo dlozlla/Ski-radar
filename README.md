@@ -37,10 +37,10 @@ Cada jornada va de cierre a cierre, de las 18 h de la víspera a las 18 h: lo qu
 
 Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. La **fiabilidad** baja con el plazo y con el desacuerdo entre ellos.
 
-La semana avisa cuando los modelos **no coinciden** en algo que cambia los planes:
+La semana avisa cuando los modelos **no coinciden** en algo que cambia los planes. Tienen que ser al menos dos los que se aparten de lo que se ve, porque uno suelto se sale a menudo:
 
-- **La nota**, si hay 30 puntos o más entre el que da más y el que da menos: sale hueca y con borde discontinuo.
-- **La nieve nueva**, si hay 10 cm o más y el que da menos no llega a un tercio del que da más: sale la horquilla, por ejemplo «0–31 cm», y la barra solo se rellena hasta lo que dan todos.
+- **La nota**, si se apartan 30 puntos o más: sale hueca y con borde discontinuo.
+- **La nieve nueva**, si se apartan 10 cm o más y una de las dos cantidades no llega a un tercio de la otra: sale la horquilla, por ejemplo «0–31 cm», y la barra solo se rellena hasta lo que dan todos.
 
 Esos días la fiabilidad es baja. Si le pasa al mejor día de la semana, se dice arriba.
 

@@ -95,33 +95,42 @@ test('si el modelo no da rachas o nubes, se dice', () => {
   assert.equal(d.sky, 'sin_dato');
 });
 
+const DAY = '2027-01-01';
+const dayOf = ([snow, score]) => ({ media: [{ date: DAY, snow, score }] });
+/** Compara un día el modelo que se ve con los demás, cada uno como [nieve, nota]: si están en duda la nieve y la nota, y la fiabilidad. */
+const doubts = (shown, ...others) => {
+  const c = agreement({ shown: dayOf(shown), ...others.map(dayOf) }, 'media', DAY, 0, 'shown');
+  return [c.split.snow, c.split.score, c.confidence];
+};
+
 test('el detalle baja con la antelación', () => {
   assert.deepEqual([0, 6, 7, 9, 10, 14].map(tierOf), [0, 0, 1, 1, 2, 2]);
-  const day = (date) => ({ date, snow: 0, depth: 80, score: 70 });
-  const dates = Array.from({ length: 15 }, (_, i) => `2027-01-${String(i + 1).padStart(2, '0')}`);
-  const c = agreement({ a: { media: dates.map(day) }, b: { media: dates.map(day) } }, 'media');
-  assert.equal(c[0].confidence, 'alta');
-  assert.ok(c.slice(7).every((x) => x.confidence !== 'alta'));
-  assert.ok(c.slice(10).every((x) => x.confidence === 'baja'));
+  const at = (lead) => agreement({ a: dayOf([0, 70]), b: dayOf([0, 70]) }, 'media', DAY, lead, 'a').confidence;
+  assert.deepEqual([0, 6, 7, 9, 10, 14].map(at), ['alta', 'alta', 'media', 'media', 'baja', 'baja']);
 });
 
-test('avisa de en qué no coinciden los modelos', () => {
-  const one = ([snow, score]) => ({ media: [{ date: '2027-01-01', snow, score }] });
-  const compare = (a, b) => { const [c] = agreement({ a: one(a), b: one(b) }, 'media'); return [c.split.snow, c.split.score, c.confidence]; };
-  assert.deepEqual(compare([31, 97], [0.4, 28]), [true, true, 'baja']);
-  assert.deepEqual(compare([14, 97], [0, 91]), [true, false, 'baja']); // la nieve cambia, la nota no
-  assert.deepEqual(compare([0, 70], [0, 40]), [false, true, 'baja']);
-  assert.deepEqual(compare([0, 69], [0, 40]), [false, false, 'media']);
-  assert.deepEqual(compare([9, 80], [0, 80]), [false, false, 'alta']);
-  assert.deepEqual(compare([9.6, 80], [0.4, 80]), [true, false, 'baja']); // se compara lo que se enseña: 0–10 cm
-  assert.deepEqual(compare([30, 80], [10, 80]), [false, false, 'media']); // bastante nieve con los dos
-  assert.deepEqual(compare([31, 80], [10, 80]), [true, false, 'baja']);
+test('avisa si al menos dos modelos se apartan de lo que se ve, y en qué', () => {
+  assert.deepEqual(doubts([31, 97], [28, 90], [1, 28], [0, 51]), [true, true, 'baja']);
+  assert.deepEqual(doubts([31, 97], [28, 90], [27, 91], [0, 28]), [false, false, 'media']); // uno suelto no basta
+  assert.deepEqual(doubts([0, 57], [0, 87], [0, 89], [0, 88]), [false, true, 'baja']); // el que se ve es el que se sale
+  assert.deepEqual(doubts([14, 97], [0, 91], [0, 91]), [true, false, 'baja']); // la nieve cambia, la nota no
+  assert.deepEqual(doubts([0, 56], [0, 75], [0, 42]), [false, false, 'media']); // lejos entre ellos, no de lo que se ve
+  assert.deepEqual(doubts([0, 80], [0, 78], [2, 81]), [false, false, 'alta']);
 });
 
-test('«Automático» cuenta para la horquilla, pero no como un modelo más', () => {
-  const m = (snow) => ({ media: [{ date: '2027-01-01', snow, score: 80 }] });
-  const [c] = agreement({ best_match: m(20), gfs_seamless: m(1) }, 'media');
-  assert.deepEqual([c.models, c.snow, c.split.snow], [1, [1, 20], true]);
+test('cuánto tienen que apartarse', () => {
+  const twice = (shown, other) => doubts(shown, other, other).slice(0, 2);
+  assert.deepEqual(twice([0, 70], [0, 40]), [false, true]);
+  assert.deepEqual(twice([0, 69], [0, 40]), [false, false]);
+  assert.deepEqual(twice([0, 80], [9, 80]), [false, false]);
+  assert.deepEqual(twice([0.4, 80], [9.6, 80]), [true, false]); // se compara lo que se enseña: 0 y 10 cm
+  assert.deepEqual(twice([10, 80], [30, 80]), [false, false]); // bastante nieve con todos
+  assert.deepEqual(twice([10, 80], [31, 80]), [true, false]);
+});
+
+test('«Automático» entra en la horquilla, pero no cuenta como un modelo más', () => {
+  const c = agreement({ best_match: dayOf([20, 80]), a: dayOf([1, 80]), b: dayOf([19, 80]) }, 'media', DAY, 0, 'a');
+  assert.deepEqual([c.models, c.snow, c.split.snow], [2, [1, 20], false]); // solo se aparta «b», y «Automático» lo repite
 });
 
 const runWith = (observed, hs) => summarizeDays(simulate(createPack(80), hs, { observed, elevation: 1800 }), hs[0].time.slice(0, 10));
