@@ -1,14 +1,14 @@
 // Vista «Previsión»: la semana de un vistazo, el día elegido y, plegado, todo lo demás.
 import { MODELS, AUTO } from '../lib/models.js';
-import { SNOW_TYPES, POWDER, PART_DAYS } from '../lib/conditions.js';
+import { SNOW_TYPES, POWDER, PART_DAYS, levelOf } from '../lib/conditions.js';
 import { PAUSE } from '../lib/openmeteo.js';
 import { TIERS } from '../lib/report.js';
 import { el, weekday, dayNum, dayName, longDay, relDay, when, num, span, cap, leadOf } from './dom.js';
-import { ui, app, set, tier, modelOf, daysOf, dayOf, agreementOf, firmDates, rangeOf, defaultDate, bestOf, levelName, lastBulletin } from './state.js';
+import { ui, app, set, tier, modelOf, daysOf, dayOf, agreementOf, firmDates, rangeOf, defaultDate, bestOf, lastBulletin } from './state.js';
 import { icon, skyIcon, star, moon, signal, SKY_NAMES } from './icons.js';
 import { profile } from './profile.js';
 import { bulletinBar } from './bulletin.js';
-import { chip, doubt, doubtKey, fold, isRecent } from './common.js';
+import { face, dayWord, dayText, bestLabel, snowName, doubt, doubtKey, fold, isRecent, status } from './common.js';
 
 const cm = (x) => `${num(Math.round(x))}\u00a0cm`;
 
@@ -19,7 +19,7 @@ export function forecastView(f) {
   return [
     bulletinBar(f),
     el('section', { class: 'card week' }, headline(f), strip(f, dates),
-      el('p', { class: 'note' }, `Nieve nueva y nota a ${num(f.report.bands.find((b) => b.id === ui.band).elevation)} m`, ui.model !== AUTO && [`, según ${modelOf().name}. `, el('a', { href: '#ajustes' }, 'Cambiar')],
+      el('p', { class: 'note' }, `Nieve nueva a ${num(f.report.bands.find((b) => b.id === ui.band).elevation)} m`, ui.model !== AUTO && [`, según ${modelOf().name}. `, el('a', { href: '#ajustes' }, 'Cambiar')],
         dates.some((d) => dayOf(f, d)?.night) && el('span', { class: 'key' }, moon(), 'Nieva sobre todo de noche'),
         dates.some((d) => dayOf(f, d) && doubt(agreementOf(f, d))) && doubtKey())),
     el('div', { class: 'columns' },
@@ -33,15 +33,11 @@ function headline(f) {
   const days = daysOf(f).filter((d) => tier(d.date) === 0);
   const best = bestOf(days);
   if (!best) return null;
-  if (best.score < 45) {
-    const hope = days.map((d) => agreementOf(f, d.date)).some((c) => c.split.score && c.score[1] >= 45);
-    return el('p', { class: 'headline' }, el('b', {}, 'Semana floja'), `Ningún día pasa de ${best.score} sobre 100${hope ? ', pero los modelos no coinciden' : ''}.`);
-  }
   const c = agreementOf(f, best.date);
-  const why = [SNOW_TYPES[best.piste].name, best.snow >= 1 && `${cm(best.snow)} de nieve nueva${best.night ? ' por la noche' : ''}`, SKY_NAMES[best.sky].toLowerCase()].filter(Boolean).join(', ');
+  const why = [snowName(best), best.snow >= 1 && `${cm(best.snow)} de nieve nueva${best.night ? ' por la noche' : ''}`, SKY_NAMES[best.sky].toLowerCase()].filter(Boolean).join(', ');
   return el('button', { type: 'button', class: 'headline', 'data-key': 'best', onclick: () => set({ date: best.date }) },
-    el('span', { class: 'label' }, star(), c.split.score ? 'Mejor día, si se cumple' : 'Mejor día'), el('b', {}, cap(relDay(best.date).replace(/^el /, ''))), el('span', { class: 'why' }, why),
-    doubt(c) && el('span', { class: 'why warn' }, icon('aviso', 18), `Los modelos no coinciden: ${doubt(c)}`));
+    el('span', { class: 'label' }, star(), bestLabel(best, c)), el('b', {}, cap(relDay(best.date).replace(/^el /, ''))), el('span', { class: 'why' }, why),
+    doubt(c) && el('span', { class: 'why warn' }, icon('aviso', 18), `Incertidumbre: ${c.split.score ? `puede salir ${c.score.map(dayWord).join(' o ')}` : doubt(c)}`));
 }
 
 /** Siete columnas que caben en el móvil sin desplazar. */
@@ -54,13 +50,13 @@ function strip(f, dates) {
   return el('div', { class: 'strip', role: 'group', 'aria-label': 'Próximos días' }, dates.map((date, i) => {
     const d = days[i]; const c = agreementOf(f, date); const [low, high] = snow[i];
     const name = leadOf(date) === 0 ? 'Hoy' : cap(weekday(date));
-    const label = d ? `${longDay(date)}: nota ${d.score}, ${levelName(d.score).toLowerCase()}. ${SKY_NAMES[d.sky]}, ${cm(d.snow)} de nieve nueva${d.night ? ', sobre todo de noche' : ''}${doubt(c) && `. Los modelos no coinciden: ${doubt(c)}`}` : `${longDay(date)}: sin datos de este modelo`;
+    const label = d ? `${longDay(date)}: ${dayText(d.score)}. ${SKY_NAMES[d.sky]}, ${cm(d.snow)} de nieve nueva${d.night ? ', sobre todo de noche' : ''}${doubt(c) && `. Hay incertidumbre: ${doubt(c)}`}` : `${longDay(date)}: sin datos de este modelo`;
     return el('button', { type: 'button', class: 'col', 'aria-pressed': String(date === ui.date), 'aria-label': label, 'data-key': date, onclick: () => set({ date }) },
       el('span', { class: 'dow' }, name), el('b', {}, dayNum(date)),
       d ? [skyIcon(d.sky, 30),
         el('span', { class: 'snowfall' }, high >= 0.5 && [d.night && moon(), el('span', { class: 'cm' }, el('span', {}, span([low, high].map(Math.round))), ' cm'),
           el('i', { class: c.split.snow && 'maybe', style: `height:${Math.max(3, (high / max) * 34)}px;--low:${(low / high) * 100}%` })]),
-        chip(d.score, { split: c.split.score, best: d === best })]
+        face(d.score, { split: c.split.score, best: d === best })]
         : el('span', { class: 'none' }, '–'));
   }));
 }
@@ -76,7 +72,7 @@ function dayCard(d, f) {
     el('header', {},
       el('div', {}, el('p', { class: 'date' }, cap(leadOf(d.date) < 2 ? `${relDay(d.date)}, ${dayName(d.date)}` : longDay(d.date))),
         el('h2', {}, P.name), el('p', {}, d.reported ? `Según el parte de la estación. ${P.text}` : P.text)),
-      el('div', { class: 'score' }, chip(d.score, { split: c.split.score }), el('span', {}, closed ? 'Estación cerrada' : [levelName(d.score), d.score < 65 && `: ${d.why}`]))),
+      closed ? el('div', { class: 'verdict' }, status(b)) : el('div', { class: 'verdict' }, face(d.score, { split: c.split.score }), el('b', {}, cap(dayText(d.score))), (c.split.score || levelOf(d.score) < 2) && el('span', {}, c.split.score ? 'Con incertidumbre' : cap(d.why)))),
     profile({ bands: f.report.bands, days, band: ui.band, onBand: (band) => set({ band }) }),
     el('div', { class: 'tiles' },
       tile('copo', 'Nieve nueva', cm(d.snow), d.night && el('small', {}, 'Sobre todo de noche')),
@@ -84,7 +80,7 @@ function dayCard(d, f) {
       tile('huellas', 'Fuera de pista', SNOW_TYPES[d.off].name),
       tile('brillo', 'Nieve virgen', POWDER[d.powder.level], el('span', { class: 'dots', 'aria-hidden': 'true' }, [1, 2, 3].map((i) => el('i', { class: i <= d.powder.level && 'on' }))))),
     (closed || d.notes.length > 0) && el('ul', { class: 'alerts' }, [closed && `La estación figura cerrada en su parte de ${relDay(b.date)}.`, ...d.notes].filter(Boolean).map((n) => el('li', {}, icon('aviso', 18), n))),
-    el('p', { class: 'note reliability' }, signal(c.confidence), `Fiabilidad ${c.confidence}${doubt(c) && `: según el modelo, ${doubt(c)}`}`));
+    el('p', { class: 'note reliability' }, signal(c.confidence), `Fiabilidad ${c.confidence}${doubt(c) && `. Los modelos no coinciden: ${doubt(c)}`}`));
 }
 
 function partsCard(d, f) {
@@ -126,10 +122,10 @@ function modelsCard(f) {
   if (!known.length) return null;
   const { snow, score } = agreementOf(f, ui.date);
   const max = Math.max(5, ...known.map((d) => d.snow));
-  return fold('models', 'Qué dice cada modelo', `Nieve nueva: ${span(snow, ' cm')}. Nota: ${span(score)}.`, [
+  return fold('models', 'Qué dice cada modelo', `Nieve nueva: ${span(snow, ' cm')}. ${cap(dayText(...score))}.`, [
     el('ul', { class: 'models' }, rows.map(([m, d]) => el('li', {}, el('button', { type: 'button', 'aria-pressed': String(m.id === ui.model), 'data-key': `model-${m.id}`, onclick: () => set({ model: m.id }) },
       el('b', {}, m.name),
-      d ? [el('span', { class: 'meter' }, el('i', { style: `width:${(d.snow / max) * 100}%` })), el('span', { class: 'n' }, `${num(d.snow)} cm`), chip(d.score), el('small', {}, `${SNOW_TYPES[d.piste].name}, rachas de ${d.gust} km/h`)]
+      d ? [el('span', { class: 'meter' }, el('i', { style: `width:${(d.snow / max) * 100}%` })), el('span', { class: 'n' }, `${num(d.snow)} cm`), face(d.score, { label: dayText(d.score) }), el('small', {}, `${SNOW_TYPES[d.piste].name}, rachas de ${d.gust} km/h`)]
         : el('small', {}, 'No llega a este día'))))),
     el('p', { class: 'note' }, 'Toca un modelo para usarlo en toda la app.')]);
 }
@@ -150,8 +146,8 @@ function evolutionCard(f) {
   const rows = (runs ?? []).map((r) => [r.fetchedAt, r.report.models[ui.model]?.[ui.band].find((d) => d.date === ui.date)]).filter(([, d]) => d);
   return fold('evolution', 'Cómo ha cambiado la previsión', 'Qué decían los últimos días sobre esta jornada.', !runs ? el('p', { class: 'note' }, 'Cargando…') : [
     rows.length < 2 && el('p', { class: 'note' }, 'Aún no hay días anteriores con los que comparar.'),
-    rows.length > 0 && el('table', { class: 'data' }, el('thead', {}, el('tr', {}, ['Previsión del', 'Nieve', 'Espesor', 'Nota'].map((h, i) => el('th', { class: i && 'n' }, h)))),
-      el('tbody', {}, rows.map(([at, d]) => el('tr', {}, el('td', {}, when(at)), el('td', { class: 'n' }, `${num(d.snow)} cm`), el('td', { class: 'n' }, `${d.depth} cm`), el('td', { class: 'n' }, chip(d.score))))))], load);
+    rows.length > 0 && el('table', { class: 'data' }, el('thead', {}, el('tr', {}, ['Previsión del', 'Nieve', 'Espesor', 'Día'].map((h, i) => el('th', { class: i && 'n' }, h)))),
+      el('tbody', {}, rows.map(([at, d]) => el('tr', {}, el('td', {}, when(at)), el('td', { class: 'n' }, `${num(d.snow)} cm`), el('td', { class: 'n' }, `${d.depth} cm`), el('td', { class: 'n' }, face(d.score, { label: dayText(d.score) }))))))], load);
 }
 
 /** Más allá de 7 días: solo horquillas entre modelos, sin detalles que nadie puede saber. */

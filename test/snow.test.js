@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPack, simulate, snowFraction, depthOf, calibrate } from '../public/lib/snow.js';
-import { summarizeDays } from '../public/lib/conditions.js';
+import { summarizeDays, levelOf } from '../public/lib/conditions.js';
 import { agreement, mergeBulletins, tierOf } from '../public/lib/report.js';
+import { bestLabel, dayText } from '../public/ui/common.js';
 
 const hours = (days, f, start = '2027-01-01') => Array.from({ length: days * 24 }, (_, i) => {
   const t = new Date(Date.parse(`${start}T00:00Z`) + i * 3600e3).toISOString().slice(0, 16);
@@ -118,8 +119,18 @@ test('avisa si al menos dos modelos se apartan de lo que se ve, y en qué', () =
   assert.deepEqual(doubts([0, 80], [0, 78], [2, 81]), [false, false, 'alta']);
 });
 
+test('cada nota se enseña como un día malo, regular o bueno', () => {
+  assert.deepEqual([0, 44, 45, 64, 65, 100].map(levelOf), [0, 0, 1, 1, 2, 2]);
+  assert.deepEqual([dayText(70), dayText(66, 98), dayText(20, 70)], ['día bueno', 'día bueno', 'día de malo a bueno']);
+  const label = (score, doubtful) => bestLabel({ score }, { split: { score: doubtful } });
+  assert.deepEqual([label(45, false), label(90, true), label(44, true)], ['Mejor día', 'Mejor día, si se cumple', 'Semana floja. El día menos malo']);
+});
+
 test('cuánto tienen que apartarse', () => {
   const twice = (shown, other) => doubts(shown, other, other).slice(0, 2);
+  assert.deepEqual(twice([0, 97], [0, 67]), [false, false]); // día bueno con todos
+  assert.deepEqual(twice([0, 97], [0, 64]), [false, true]);
+  assert.deepEqual(twice([0, 5], [0, 40]), [false, false]); // y malo con todos
   assert.deepEqual(twice([0, 70], [0, 40]), [false, true]);
   assert.deepEqual(twice([0, 69], [0, 40]), [false, false]);
   assert.deepEqual(twice([0, 80], [9, 80]), [false, false]);

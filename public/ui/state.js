@@ -53,10 +53,5 @@ export const bestOf = (days) => {
   return days.filter((d) => d.date >= from).reduce((a, b) => (a && a.score >= b.score ? a : b), null);
 };
 
-const LEVELS = [[80, 'Excelente'], [65, 'Buena'], [45, 'Aceptable'], [25, 'Floja'], [0, 'Mala']];
-const levelOf = (score) => LEVELS.findIndex(([min]) => score >= min);
-export const levelName = (score) => LEVELS[levelOf(score)][1];
-/** Clase de color de una nota, de lv0 (mala) a lv4 (excelente). */
-export const levelClass = (score) => `lv${4 - levelOf(score)}`;
 /** El parte automático más reciente. */
 export const lastBulletin = (f) => f?.bulletins?.[0] ?? null;

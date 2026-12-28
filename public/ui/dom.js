@@ -1,7 +1,7 @@
 // Crear elementos y dar formato a fechas y números.
 import { todayLocal } from '../lib/resorts.js';
 
-const SVG = new Set(['svg', 'path', 'rect', 'line', 'text', 'circle', 'g', 'defs', 'linearGradient', 'stop']);
+const SVG = new Set(['svg', 'path', 'rect', 'line', 'text', 'circle', 'ellipse', 'g', 'defs', 'linearGradient', 'stop']);
 export const $ = (s) => document.querySelector(s);
 /** Crea un elemento. Los textos siempre entran como nodos de texto, nunca como HTML. */
 export function el(tag, props = {}, ...kids) {

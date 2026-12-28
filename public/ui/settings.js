@@ -7,7 +7,7 @@ import { set, ui } from './state.js';
 export function settingsView() {
   const sources = [...new Map(RESORTS.filter((r) => r.bulletin).map((r) => [r.bulletin.name, r.bulletin])).values()];
   return [
-    el('section', { class: 'card' }, el('h3', {}, 'Modelo de predicción'), el('p', { class: 'note' }, 'Automático va bien para casi todo. Cambiarlo afecta a todas las notas, gráficas y estados de la nieve.'),
+    el('section', { class: 'card' }, el('h3', {}, 'Modelo de predicción'), el('p', { class: 'note' }, 'Automático va bien para casi todo. Cambiarlo afecta a las caras de cada día, las gráficas y el estado de la nieve.'),
       el('div', { class: 'choices', role: 'radiogroup', 'aria-label': 'Modelo de predicción' }, MODELS.map((m) => el('label', {}, el('input', { type: 'radio', name: 'model', value: m.id, checked: m.id === ui.model, 'data-key': `set-${m.id}`, onchange: () => set({ model: m.id }) }),
         el('span', {}, el('b', {}, m.name), ` ${m.org}`, el('small', {}, m.note)))))),
     el('section', { class: 'card' }, el('h3', {}, 'Plazo'),
@@ -15,5 +15,5 @@ export function settingsView() {
     el('section', { class: 'card' }, el('h3', {}, 'De dónde salen los datos'),
       el('p', {}, 'La meteorología es de ', el('a', { href: 'https://open-meteo.com/' }, 'Open-Meteo'), ' (CC BY 4.0). El espesor y el tipo de nieve los estima esta app hora a hora, y se corrigen con el parte de la estación.'),
       el('p', {}, 'Los partes se leen de ', sources.map((s, i) => [i > 0 && ' y ', el('a', { href: s.home ?? s.url }, s.name), s.license && ` (${s.license})`]), ', y se traducen a los tipos de nieve de la app.'),
-      el('p', { class: 'note' }, 'La nota mezcla la nieve (60 %) y el tiempo (40 %), y baja si hay poco espesor o viento fuerte. No valora el riesgo de aludes.'))];
+      el('p', { class: 'note' }, 'Un día sale bueno, regular o malo según la nieve (60 %) y el tiempo (40 %), y empeora si hay poco espesor o viento fuerte. No valora el riesgo de aludes.'))];
 }
