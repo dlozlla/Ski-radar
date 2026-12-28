@@ -1,4 +1,4 @@
-import { resortById } from '../public/lib/resorts.js';
+import { resortById, tooSoon } from '../public/lib/resorts.js';
 import { REPORT_TYPES } from '../public/lib/conditions.js';
 import { openDb } from './db.js';
 import { nextJob, runJob } from './jobs.js';
@@ -31,16 +31,21 @@ function parseObservation({ date, min = null, max = null, type = null }) {
   return { date, min, max, type };
 }
 
+/** Todo lo que necesita el navegador al abrir, en texto JSON. */
 async function state(db) {
   const [followed, captures, observations, bulletins] = await Promise.all([db.followed(), db.captures(), db.observations(), db.bulletins()]);
-  return followed.filter((f) => resortById(f.resort)).map((f) => ({
-    id: f.resort, since: f.since, historyAt: f.history_at,
-    error: f.forecast_error ?? f.history_error,
-    captures: captures.filter((c) => c.resort === f.resort).map((c) => ({ id: c.id, fetchedAt: c.fetched_at })),
-    observations: observations.filter((o) => o.resort === f.resort).map(({ date, min, max, type }) => ({ date, min, max, type })),
-    bulletins: bulletins.filter((b) => b.resort === f.resort).map((b) => JSON.parse(b.body)),
-    bulletinAt: f.bulletin_at, bulletinError: f.bulletin_error,
-  }));
+  const items = followed.filter((f) => resortById(f.resort)).map((f) => {
+    const item = JSON.stringify({
+      id: f.resort, since: f.since, historyAt: f.history_at,
+      error: f.forecast_error ?? f.history_error,
+      captures: captures.filter((c) => c.resort === f.resort).map((c) => ({ id: c.id, fetchedAt: c.fetched_at })),
+      observations: observations.filter((o) => o.resort === f.resort).map(({ date, min, max, type }) => ({ date, min, max, type })),
+      bulletinAt: f.bulletin_at, bulletinError: f.bulletin_error,
+    });
+    // Los partes ya son JSON: se insertan tal cual para no gastar CPU en interpretarlos
+    return `${item.slice(0, -1)},"bulletins":[${bulletins.filter((b) => b.resort === f.resort).map((b) => b.body).join(',')}]}`;
+  });
+  return `[${items.join(',')}]`;
 }
 
 async function api(req, env, url) {
@@ -59,9 +64,10 @@ async function api(req, env, url) {
   if (!(await isLoggedIn(req, env.APP_PASSWORD))) throw new HttpError(401, 'Inicia sesión');
 
   const db = await openDb(env.DB);
-  if (root === 'followed' && id && !(await db.isFollowed(id))) throw new HttpError(404, 'No sigues esa estación');
+  const row = root === 'followed' && id ? await db.followedRow(id) : null;
+  if (root === 'followed' && id && !row) throw new HttpError(404, 'No sigues esa estación');
   switch (route) {
-    case 'GET state': return json(await state(db));
+    case 'GET state': return raw(await state(db));
     // Una captura nunca cambia: el navegador puede guardarla
     case 'GET captures/:id': return raw(await db.captureBody(Number(id) || 0), 'private, max-age=1209600, immutable');
     // La dirección incluye la fecha del historial, así que también se puede guardar un día
@@ -76,7 +82,11 @@ async function api(req, env, url) {
     case 'POST followed/:id/refresh': {
       const { kind } = await readJson(req);
       if (!['forecast', 'history', 'bulletin'].includes(kind)) throw new HttpError(400, 'Tipo de descarga desconocido');
-      if (kind === 'bulletin' && !resortById(id).bulletin) throw new HttpError(400, 'Esta estación no tiene parte automático');
+      if (kind === 'bulletin') {
+        const resort = resortById(id);
+        if (!resort.bulletin) throw new HttpError(400, 'Esta estación no tiene parte automático');
+        if (tooSoon(resort, row.bulletin_at)) return json({ error: null }); // el guardado sigue valiendo
+      }
       return json({ error: await runJob(db, { resort: id, kind }, env) });
     }
     case 'POST followed/:id/observations': await db.observe(id, parseObservation(await readJson(req))); return json({ ok: true });

@@ -15,19 +15,25 @@ const LOOKBACK_H = 168;
 export const TIERS = [{ name: 'Previsión', days: 7 }, { name: 'Tendencia', days: 10 }, { name: 'Muy incierto', days: 15 }];
 export const tierOf = (lead) => (lead < TIERS[0].days ? 0 : lead < TIERS[1].days ? 1 : 2);
 
-/** Un parte por día: lo apuntado a mano manda, y el automático completa lo que falte. */
+/** Si un parte trae algún espesor. Puede faltar el mínimo o el máximo. */
+export const hasDepth = (b) => (b?.min ?? b?.max) != null;
+
+/**
+ * Un parte por día, con cada espesor en su fecha: lo apuntado a mano manda, y el automático completa lo que falte.
+ * `bulletins` va del más nuevo al más antiguo.
+ */
 export function mergeBulletins(bulletins = [], observations = []) {
-  const days = new Map(bulletins.filter((b) => b.min != null || b.type).map((b) => [b.date, b]));
-  for (const o of observations) {
-    const b = days.get(o.date);
-    const own = o.min != null; // mínimo y máximo van juntos
-    days.set(o.date, { date: o.date, min: own ? o.min : b?.min ?? null, max: own ? o.max : b?.max ?? null, type: o.type ?? b?.type ?? null });
+  const days = new Map();
+  const add = (date, known) => days.set(date, { date, min: null, max: null, type: null, ...days.get(date), ...known });
+  for (const { date, depthDate, min, max, type } of [...bulletins.toReversed(), ...observations]) {
+    if (hasDepth({ min, max })) add(depthDate ?? date, { min, max }); // van juntos: no se mezclan los de dos partes
+    if (type) add(date, { type });
   }
   return [...days.values()];
 }
 
 const observedFor = (band, observations) => Object.fromEntries(observations.map((o) => [o.date, {
-  depth: o.min == null ? null : band === 'base' ? o.min : band === 'cima' ? o.max : (o.min + o.max) / 2,
+  depth: band === 'base' ? o.min : band === 'cima' ? o.max : o.min == null || o.max == null ? null : (o.min + o.max) / 2,
   type: o.type,
 }]));
 
@@ -53,20 +59,22 @@ export function buildReport(resort, weather, observations = []) {
   return { today: weather.today, bands, models, consensus, checks, trail };
 }
 
+/**
+ * Compara los modelos día a día: entre qué valores se mueven la nieve nueva y la nota, y en `split`, en cuál no coinciden.
+ * Cuenta como desacuerdo lo que cambia los planes: 30 puntos de nota, o 10 cm de nieve si el modelo que menos da
+ * no llega a un tercio del que más (entre 15 y 30 cm, el plan es el mismo).
+ */
 export function agreement(models, band) {
   const dates = [...new Set(Object.values(models).flatMap((m) => m[band].map((d) => d.date)))].sort();
   return dates.map((date, lead) => {
-    // "Automático" no cuenta: es una mezcla de los demás
-    const ds = Object.entries(models).filter(([id]) => id !== AUTO)
-      .map(([, m]) => m[band].find((d) => d.date === date)).filter(Boolean);
-    const range = (f) => (ds.length ? [Math.min(...ds.map(f)), Math.max(...ds.map(f))] : null);
-    const snow = range((d) => d.snow); const sc = range((d) => d.score);
-    let conf = 100 - 4.5 * lead;
-    if (snow) conf -= Math.min(30, 1.5 * (snow[1] - snow[0])) + Math.min(20, 0.5 * (sc[1] - sc[0]));
-    if (ds.length < 2) conf -= 10;
-    return {
-      date, models: ds.length, snow, depth: range((d) => d.depth), score: sc,
-      confidence: conf < 45 || tierOf(lead) === 2 ? 'baja' : conf < 70 || tierOf(lead) === 1 ? 'media' : 'alta',
-    };
+    const days = Object.entries(models).map(([id, m]) => [id, m[band].find((d) => d.date === date)]).filter(([, d]) => d);
+    const range = (key) => [Math.min, Math.max].map((f) => Math.round(f(...days.map(([, d]) => d[key]))));
+    const snow = range('snow'); const score = range('score');
+    const [dSnow, dScore] = [snow, score].map(([a, b]) => b - a);
+    const split = { snow: dSnow >= 10 && snow[0] < snow[1] / 3, score: dScore >= 30 };
+    const own = days.filter(([id]) => id !== AUTO).length; // «Automático» no es una opinión más: mezcla las otras
+    const points = 100 - 4.5 * lead - 1.5 * (dSnow + dScore) - (own < 2 ? 10 : 0); // desde el octavo día no pasa de 70
+    const low = split.snow || split.score || tierOf(lead) === 2;
+    return { date, models: own, snow, score, split, confidence: low ? 'baja' : points > 70 ? 'alta' : 'media' };
   });
 }

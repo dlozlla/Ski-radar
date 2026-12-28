@@ -1,28 +1,34 @@
 // Descargas pendientes: historial y previsión de Open-Meteo, y el parte de cada estación.
 // El plan gratuito da 10 ms de CPU por ejecución, así que el Worker no interpreta la meteorología:
-// la guarda como texto y la calcula el navegador. El parte es una página pequeña y sí se lee aquí.
+// la guarda como texto y la calcula el navegador. El parte es pequeño y sí se lee aquí.
 import { weatherUrl } from '../public/lib/openmeteo.js';
-import { resortById } from '../public/lib/resorts.js';
-import { fetchBulletin } from './bulletins.js';
+import { resortById, sharing, timeLocal, tooSoon } from '../public/lib/resorts.js';
+import { fetchBulletin, SOURCES } from './bulletins.js';
 
 const HOUR = 3600e3;
-const EVERY = { history: 24 * HOUR, forecast: 6 * HOUR, bulletin: 1 * HOUR };
+const EVERY = { history: 24 * HOUR, forecast: 6 * HOUR };
 const RETRY = 1 * HOUR; // espera tras un fallo
 const MAX_BODY = 1.9e6; // D1 admite 2 MB por fila
 
 /** Elige la descarga más atrasada, o null si todo está al día. */
 export function nextJob(rows, now = Date.now()) {
   let best = null;
-  const hour = new Date(now).getUTCHours();
-  const night = hour < 6 || hour >= 20; // de 21 a 7 h en invierno no hay partes nuevos
+  const local = Number(timeLocal(new Date(now)).slice(0, 2));
+  // El parte se lee a las horas en que su fuente trae novedades: 1 o más si ha pasado alguna desde la última lectura
+  const bulletinLate = ({ bulletin }, done) => {
+    const { hours } = SOURCES[bulletin.name];
+    const last = hours.findLast((h) => h <= local) ?? hours.at(-1) - 24;
+    const release = (Math.floor(now / HOUR) - (local - last)) * HOUR;
+    return done < release ? 1 + (now - release) / HOUR : 0;
+  };
   for (const r of rows) {
     const resort = resortById(r.resort);
     if (!resort) continue;
-    for (const kind of Object.keys(EVERY)) {
+    for (const kind of ['history', 'forecast', 'bulletin']) {
       const done = r[`${kind}_at`]; const tried = r[`${kind}_tried_at`];
-      if (kind === 'bulletin' && (!resort.bulletin || (done && night))) continue;
+      if (kind === 'bulletin' && (!resort.bulletin || tooSoon(resort, done, now))) continue;
       if (tried && tried !== done && now - Date.parse(tried) < RETRY) continue;
-      const late = done ? (now - Date.parse(done)) / EVERY[kind] : Infinity;
+      const late = !done ? Infinity : kind === 'bulletin' ? bulletinLate(resort, Date.parse(done)) : (now - Date.parse(done)) / EVERY[kind];
       if (late >= 1 && (!best || late > best.late)) best = { resort: r.resort, kind, late };
     }
   }
@@ -33,13 +39,14 @@ export function nextJob(rows, now = Date.now()) {
 export async function runJob(db, { resort: id, kind }, env = {}) {
   const at = new Date().toISOString();
   const resort = resortById(id);
+  const ids = kind === 'bulletin' && sharing(resort).map((r) => r.id); // un parte conjunto se lee una vez y vale para todas
   try {
-    if (kind === 'bulletin') await db.saveBulletin(id, at, await fetchBulletin(resort, env.BULLETIN_URL));
+    if (ids) await db.saveBulletin(ids, at, await fetchBulletin(resort, env));
     else await db.saveWeather(id, kind, at, await fetchWeather(resort, kind, env.OPEN_METEO_URL));
     return null;
   } catch (e) {
     console.error(`[${id}] ${kind}:`, e.message);
-    await (kind === 'bulletin' ? db.saveBulletinError : db.saveError)(id, kind, at, e.message);
+    await (ids ? db.saveBulletinError(ids, at, e.message) : db.saveError(id, kind, at, e.message));
     return e.message;
   }
 }

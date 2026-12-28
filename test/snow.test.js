@@ -105,6 +105,25 @@ test('el detalle baja con la antelación', () => {
   assert.ok(c.slice(10).every((x) => x.confidence === 'baja'));
 });
 
+test('avisa de en qué no coinciden los modelos', () => {
+  const one = ([snow, score]) => ({ media: [{ date: '2027-01-01', snow, score }] });
+  const compare = (a, b) => { const [c] = agreement({ a: one(a), b: one(b) }, 'media'); return [c.split.snow, c.split.score, c.confidence]; };
+  assert.deepEqual(compare([31, 97], [0.4, 28]), [true, true, 'baja']);
+  assert.deepEqual(compare([14, 97], [0, 91]), [true, false, 'baja']); // la nieve cambia, la nota no
+  assert.deepEqual(compare([0, 70], [0, 40]), [false, true, 'baja']);
+  assert.deepEqual(compare([0, 69], [0, 40]), [false, false, 'media']);
+  assert.deepEqual(compare([9, 80], [0, 80]), [false, false, 'alta']);
+  assert.deepEqual(compare([9.6, 80], [0.4, 80]), [true, false, 'baja']); // se compara lo que se enseña: 0–10 cm
+  assert.deepEqual(compare([30, 80], [10, 80]), [false, false, 'media']); // bastante nieve con los dos
+  assert.deepEqual(compare([31, 80], [10, 80]), [true, false, 'baja']);
+});
+
+test('«Automático» cuenta para la horquilla, pero no como un modelo más', () => {
+  const m = (snow) => ({ media: [{ date: '2027-01-01', snow, score: 80 }] });
+  const [c] = agreement({ best_match: m(20), gfs_seamless: m(1) }, 'media');
+  assert.deepEqual([c.models, c.snow, c.split.snow], [1, [1, 20], true]);
+});
+
 const runWith = (observed, hs) => summarizeDays(simulate(createPack(80), hs, { observed, elevation: 1800 }), hs[0].time.slice(0, 10));
 
 test('el estado del parte se arrastra a los días siguientes hasta que algo lo cambia', () => {
@@ -142,13 +161,22 @@ test('la nieve de cada jornada va de cierre a cierre y coincide con la suma de s
   const ds = runWith({}, hours(3, (i) => ({ P: i >= 20 && i < 28 ? 2 : 0 })));
   assert.equal(ds[0].snow, 0);
   assert.ok(ds[1].snow > 15);
-  assert.equal(ds[1].sky, 'sol');
+  assert.deepEqual([ds[1].sky, ds[1].night], ['sol', true]); // sol y mucha nieve nueva: se explica
   assert.ok(Math.abs(ds[1].snow - ds[1].parts.reduce((s, p) => s + p.snow, 0)) < 0.2);
-  assert.equal(ds[2].snow, 0);
+  assert.deepEqual([ds[2].snow, ds[2].night], [0, false]);
+  const byDay = runWith({}, hours(2, (i) => ({ P: i >= 32 && i < 42 ? 2 : 0 })))[1]; // de 8 a 18 h
+  assert.deepEqual([byDay.sky, byDay.night], ['nevada', false]);
 });
 
 test('lo apuntado a mano manda sobre el parte automático y este completa lo que falta', () => {
   const auto = [{ date: 'a', min: 15, max: 50, type: 'polvo_dura' }, { date: 'b', min: null, max: null, type: null }];
   assert.deepEqual(mergeBulletins(auto, [{ date: 'a', min: null, max: null, type: 'dura' }]), [{ date: 'a', min: 15, max: 50, type: 'dura' }]);
   assert.deepEqual(mergeBulletins(auto, [{ date: 'a', min: 20, max: 60, type: null }]), [{ date: 'a', min: 20, max: 60, type: 'polvo_dura' }]);
+});
+
+test('un espesor que no ha cambiado cuenta una vez, en su fecha', () => {
+  const same = { depthDate: 'a', min: 15, max: 60, type: null };
+  assert.deepEqual(mergeBulletins([{ date: 'c', ...same }, { date: 'b', ...same }, { date: 'a', ...same, depthDate: null }]), [{ date: 'a', min: 15, max: 60, type: null }]);
+  // El tipo de nieve sí es del día del parte
+  assert.deepEqual(mergeBulletins([{ date: 'b', ...same, type: 'dura' }]), [{ date: 'a', min: 15, max: 60, type: null }, { date: 'b', min: null, max: null, type: 'dura' }]);
 });

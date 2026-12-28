@@ -1,12 +1,12 @@
 # Ski Radar
 
-Sigue una o varias estaciones de esquí y estima la meteorología, el espesor y el estado de la nieve. La primera fase usa San Isidro (León) como estación de pruebas: su parte de nieve se lee solo y corrige la previsión.
+Sigue una o varias estaciones de esquí y estima la meteorología, el espesor y el estado de la nieve. El parte de cada estación se lee solo y corrige la previsión.
 
 Está pensada para el móvil, con cuatro pestañas: **Previsión** (el mejor día, la semana de un vistazo y el detalle del día que toques), **Parte**, **Estaciones** y **Ajustes**.
 
 Funciona en el plan gratuito de Cloudflare. **[Guía: qué es cada pieza y cómo desplegarla](docs/cloudflare.md)**.
 
-El catálogo incluye 42 estaciones: Cordillera Cantábrica y Galicia, Pirineo aragonés y catalán, Andorra, Sierra Nevada, Los 3 Valles y Dolomitas.
+El catálogo incluye 43 estaciones: Cordillera Cantábrica y Galicia, Pirineo aragonés y catalán, Andorra, Sierra Nevada, Los 3 Valles y Dolomitas.
 
 ## En local
 
@@ -33,13 +33,29 @@ Para cada estación, a tres altitudes (base, media y cima) y con cada modelo met
 - Nieve nueva, espesor, tiempo, viento y una nota de 0 a 100.
 - **Noche previa, mañana y tarde** de cada uno de los próximos 6 días: tiempo, temperatura, sensación térmica, nieve, lluvia, cota de nieve y viento.
 
-Cada jornada va de cierre a cierre, de las 18 h de la víspera a las 18 h: lo que nieva por la noche cuenta para la mañana siguiente, que es cuando se esquía.
+Cada jornada va de cierre a cierre, de las 18 h de la víspera a las 18 h: lo que nieva por la noche cuenta para la mañana siguiente, que es cuando se esquía. El icono del tiempo, en cambio, es el de las horas de esquí (9 a 17 h). Por eso puede haber un día de sol con mucha nieve nueva: una luna avisa de que la mayor parte cae antes de abrir.
 
-La **fiabilidad** baja con el plazo y con el desacuerdo entre modelos. Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France.
+Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. La **fiabilidad** baja con el plazo y con el desacuerdo entre ellos.
+
+La semana avisa cuando los modelos **no coinciden** en algo que cambia los planes:
+
+- **La nota**, si hay 30 puntos o más entre el que da más y el que da menos: sale hueca y con borde discontinuo.
+- **La nieve nueva**, si hay 10 cm o más y el que da menos no llega a un tercio del que da más: sale la horquilla, por ejemplo «0–31 cm», y la barra solo se rellena hasta lo que dan todos.
+
+Esos días la fiabilidad es baja. Si le pasa al mejor día de la semana, se dice arriba.
 
 ## El parte de la estación
 
-El de San Isidro se lee cada hora, de día, de [San-Isidro.NET](https://www.san-isidro.net/actual/estado). En las demás estaciones, o si el automático se equivoca, se pueden apuntar a mano los espesores, el estado de las pistas o las dos cosas: lo apuntado manda.
+Se lee solo de dos fuentes:
+
+- **San Isidro**, de [San-Isidro.NET](https://www.san-isidro.net/actual/estado), cada hora de 7 a 21 h.
+- **Las demás**, de [LiftRadar](https://liftradar.eu), que reúne los partes de unas mil estaciones europeas, a las 9, a las 10 y a las 14 h. Solo falta Port del Comte, que no está.
+
+LiftRadar también tiene San Isidro, pero sin espesor ni tipo de nieve, que son los dos datos que corrigen la previsión.
+
+Lo que una estación no publica no se rellena: la app lo dice y sigue con su cálculo. El 27 de diciembre de 2026, de las 41 estaciones del catálogo que se leen de LiftRadar, 33 daban el espesor y 12 el tipo de nieve. En las Dolomitas el espesor viene sin fecha: la app busca en el historial de LiftRadar desde qué día es el mismo, y corrige desde entonces.
+
+Si falta algo o el automático se equivoca, se pueden apuntar a mano los espesores, el estado de las pistas o las dos cosas: lo apuntado manda.
 
 El cálculo sigue a partir del parte:
 
@@ -48,7 +64,7 @@ El cálculo sigue a partir del parte:
 
 La pestaña Parte enseña qué espesor calculaba la app antes de corregirse, para ver cuánto se equivoca.
 
-Para añadir el parte de otra estación: su dirección en `public/lib/resorts.js` y un lector en `src/bulletins.js`.
+Para añadir una estación basta una línea en `public/lib/resorts.js`, con su identificador si está en LiftRadar. Una fuente nueva necesita además un lector en `src/bulletins.js`.
 
 ## Hasta dónde llega la previsión
 
@@ -82,9 +98,10 @@ ECMWF da un valor cada 6 horas a partir del sexto día; Open-Meteo interpola las
 
 - Los umbrales salen de la bibliografía y del sentido común. **Aún no están contrastados con una temporada de partes reales.**
 - No conoce la nieve producida, el pisado ni las acumulaciones por viento. Lo corrige el parte.
-- El parte se lee de una página pensada para personas: si cambia de diseño, habrá que ajustar el lector. La app avisa y sigue con el último parte.
+- Los partes pueden llegar tarde o con errores: la app dice de cuándo son y enlaza la web de cada estación. Si una fuente cambia de formato, avisa y sigue con el último parte hasta que se ajuste el lector.
+- Formigal y Panticosa, y Astún y Candanchú, publican un solo parte para las dos.
 - El viento se aumenta un 15 % en la cota media y un 30 % en la cima, una aproximación fija.
 - No valora el riesgo de aludes. Consulta el boletín oficial antes de salir de pista.
-- Las coordenadas y cotas del catálogo son aproximadas.
+- Las coordenadas y cotas del catálogo son aproximadas. Están contrastadas con [OpenSkiMap](https://openskimap.org/) (© colaboradores de OpenStreetMap, ODbL).
 
-Datos meteorológicos de [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), gratuitos para uso no comercial.
+Datos meteorológicos de [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), gratuitos para uso no comercial. Partes de [San-Isidro.NET](https://www.san-isidro.net/) y de [LiftRadar](https://liftradar.eu) (liftradar.eu, CC BY 4.0); la app cita en cada parte las fuentes que indica LiftRadar.

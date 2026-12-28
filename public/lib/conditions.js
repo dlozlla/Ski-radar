@@ -89,7 +89,11 @@ function mean(hours, key) {
 
 /** ECMWF da datos cada 6 h a partir de las 144 h: más allá no se puede separar noche, mañana y tarde. */
 export const PART_DAYS = 6;
-/** La jornada va de cierre a cierre, de 18 a 18 h: lo que nieva por la noche se esquía a la mañana siguiente. */
+/**
+ * La jornada va de cierre a cierre, de 18 a 18 h: lo que nieva por la noche se esquía a la mañana siguiente.
+ * El icono del día solo cuenta de 9 a 17 h, así que puede hacer sol y haber mucha nieve nueva: `night` avisa de
+ * que la mayor parte cae antes de las 9 h.
+ */
 const PARTS = [['Noche', -6, 6], ['Mañana', 6, 12], ['Tarde', 12, 18]];
 const jornada = (records, start, from = -6, to = 18) => records.slice(Math.max(0, start + from), start + to);
 
@@ -157,6 +161,7 @@ export function summarizeDays(records, from) {
   for (const [date, ids] of index) {
     const day = ids.map((i) => records[i]);
     const span = jornada(records, ids[0]);
+    const snow = sum(span, (r) => r.snowCm); const early = sum(jornada(records, ids[0], -6, 9), (r) => r.snowCm);
     const win = day.filter((r) => { const h = +r.time.slice(11, 13); return h >= 9 && h <= 16; });
     // Solo días con datos completos: nunca se rellena lo que el modelo no da (22 h por el cambio de hora)
     if (win.length < 8 || day.length < 22 || ![...day, ...span].every((r) => r.known)) continue;
@@ -193,7 +198,7 @@ export function summarizeDays(records, from) {
       reported: at.reported?.hours === 0 && at.reported.type === piste,
       tMin: round(Math.min(...span.map((r) => r.T))), tMax: round(Math.max(...span.map((r) => r.T))),
       wind: round(c.wind), gust: round(c.gust), gustKnown: c.gustKnown, rain: round(sum(span, (r) => r.rain), 1),
-      snow: round(sum(span, (r) => r.snowCm), 1), fresh24: round(c.f24), fresh72: round(c.f72), depth: round(c.depth),
+      snow: round(snow, 1), night: snow >= 1 && early >= 0.7 * snow, fresh24: round(c.f24), fresh72: round(c.f72), depth: round(c.depth),
       piste, off, powder, ...rate(c, piste),
       notes: notes(c),
     });

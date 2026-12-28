@@ -1,20 +1,42 @@
-// Partes de nieve que publican las estaciones. Cada lector recibe la página y devuelve siempre el mismo formato.
-// Para añadir una estación: su dirección en el catálogo (public/lib/resorts.js) y su lector aquí.
+// Partes de nieve. Cada fuente tiene su lector y todos devuelven lo mismo. Lo que la fuente no dice queda en null: no se adivina nada.
+// De dónde lee cada estación está en el catálogo (public/lib/resorts.js).
+//
+//   date, time      día y hora local del parte
+//   read            true si esa hora es la de lectura, porque la fuente no da la del parte
+//   open, km, kmTotal, runs, runsTotal, lifts, liftsTotal; kmAbout, si los km son una estimación
+//   min, max        espesores en cm; depthDate es su fecha cuando se sabe que es anterior a la del parte
+//   quality, type   la nieve, con las palabras de la fuente y con los tipos de la app
+//   sectors, by     pistas y remontes abiertos por grupos, y qué son esos grupos
+//   site, credits   web de la estación y fuentes que hay que citar
 
-const READERS = { 'san-isidro': readSanIsidro };
+export const SOURCES = {
+  // La estación cambia esta página a cualquier hora
+  'San-Isidro.NET': {
+    hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+    read: async ({ bulletin: { name, url } }, env) => readSanIsidro(await (await get(name, env.BULLETIN_URL ?? url)).text()),
+  },
+  // Reúne los partes hacia las 8:20, 9:40 y 13:40
+  LiftRadar: {
+    hours: [9, 10, 14],
+    async read({ bulletin: { name, id } }, env) {
+      const json = async (path) => (await get(name, `${env.LIFTRADAR_URL ?? 'https://liftradar.eu'}/${path}/${id}.json`)).json().catch(() => { throw new Error(`${name} devolvió datos inesperados`); });
+      const report = await json('json');
+      const undated = report.status === 'open' && fromHub(report) && (report.snow?.valley_cm ?? report.snow?.mountain_cm) != null;
+      return readLiftRadar(report, undated ? await json('history') : null);
+    },
+  },
+};
 
-/**
- * Descarga y entiende el parte de una estación. Lo que no aparezca queda en null: no se adivina nada.
- * { date, time, open, km, kmTotal, runs, runsTotal, lifts, liftsTotal, min, max, quality, type, sectors }
- */
-export async function fetchBulletin(resort, url = resort.bulletin.url) {
-  const { name } = resort.bulletin;
+/** Descarga y entiende el parte de una estación. Devuelve null si no publica ninguno reciente. */
+export const fetchBulletin = (resort, env = {}) => SOURCES[resort.bulletin.name].read(resort, env);
+
+async function get(name, url) {
   const res = await fetch(url, {
-    headers: { accept: 'text/html', 'accept-language': 'es', 'user-agent': 'Mozilla/5.0 (compatible; snow-report-reader/1.0)' },
+    headers: { 'accept-language': 'es', 'user-agent': 'Mozilla/5.0 (compatible; snow-report-reader/1.0)' },
     signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`${name} respondió ${res.status}`);
-  return READERS[resort.id](await res.text());
+  return res;
 }
 
 const plain = (html) => html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
@@ -47,6 +69,55 @@ export function readSanIsidro(html) {
     quality: /\p{L}/u.test(quality) ? quality : null, type: snowType(quality),
     sectors: [...sectors.values()],
   };
+}
+
+// Tipos de nieve de LiftRadar: los que equivalen a uno de la app y los que solo se pueden nombrar
+const SAME = { fresh: 'polvo', powder: 'polvo', packed: 'polvo_dura', hard: 'dura', wet: 'humeda', spring: 'primavera', crust: 'hielo' };
+const NAMED = { artificial: 'Artificial', variable: 'Variable', windblown: 'Venteada', no_snow: 'Sin nieve' };
+const LEVELS = { easy: 'Verdes y azules', intermediate: 'Rojas', difficult: 'Negras', ski_route: 'Itinerarios', other: 'Otras' };
+const sourcesOf = (report) => (report.source_details?.conditions ?? []).filter((s) => /^https?:\/\//.test(s.url));
+
+/**
+ * Open Data Hub (Dolomitas) da el estado de los remontes en directo, pero conserva el espesor hasta que la estación lo cambia,
+ * y no dice de cuándo es. Por eso su hora no fecha el parte, y la del espesor se busca en el historial.
+ */
+const fromHub = (report) => sourcesOf(report).some((s) => s.url.includes('opendatahub.com'));
+
+/** LiftRadar: formato documentado en https://liftradar.eu/api */
+export function readLiftRadar(report, history = null) {
+  const { status, snow, lifts, slopes } = report;
+  if (!['open', 'closed', 'no_report'].includes(status) || !snow || !lifts || !slopes || !report.fetched_at) throw new Error('los datos de LiftRadar han cambiado y no se entienden');
+  if (status === 'no_report') return null;
+
+  // Las horas vienen en hora local, con su desfase: 2026-12-27T13:41:51+01:00
+  const checked = report.status_from ?? report.fetched_at;
+  const own = report.lifts_updated_at;
+  const dated = status === 'open' && !fromHub(report) && own != null && Date.parse(own) <= Date.parse(checked);
+  const at = dated ? own : checked;
+  const date = at.slice(0, 10);
+  const [min, max] = snow.valley_cm || snow.mountain_cm ? [snow.valley_cm, snow.mountain_cm] : [null, null]; // 0 y 0 es «sin dato»
+  const since = history && (min ?? max) != null ? lastChange(history.runs) : null;
+  const type = snowType(snow.condition) ?? SAME[snow.condition_type] ?? null;
+  return {
+    date, time: at.slice(11, 16), read: !dated, open: status === 'open',
+    km: slopes.open_km_estimated ? Math.round(slopes.open_km) : slopes.open_km, kmTotal: slopes.total_km, kmAbout: slopes.open_km_estimated === true,
+    runs: slopes.open, runsTotal: slopes.total, lifts: lifts.open, liftsTotal: lifts.total,
+    min, max, depthDate: since && since < date ? since : null,
+    quality: report.country === 'es' && snow.condition ? snow.condition : NAMED[snow.condition_type] ?? null, type,
+    by: 'Pistas', sectors: Object.entries(LEVELS).flatMap(([key, name]) => {
+      const g = report.slopes_by_difficulty?.[key];
+      return g?.total > 0 && g.open != null ? [{ name, runs: [g.open, g.total], lifts: null }] : [];
+    }),
+    site: /^https?:\/\//.test(report.website) ? report.website : null,
+    credits: sourcesOf(report).filter((s) => s.attribution_required !== false).map((s) => ({ name: new URL(s.url).hostname.replace(/^www\./, ''), url: s.url })),
+  };
+}
+
+/** Día en que el espesor tomó el valor que tiene ahora. */
+function lastChange({ time, valley_cm: low, mountain_cm: high }) {
+  let i = time.length - 1;
+  while (i > 0 && low[i - 1] === low.at(-1) && high[i - 1] === high.at(-1)) i--;
+  return time[i].slice(0, 10);
 }
 
 /** Traduce el estado de la nieve a los tipos de la app; null si no se reconoce. */

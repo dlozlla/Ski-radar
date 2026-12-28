@@ -1,15 +1,18 @@
 // Vista «Parte»: lo que publica la estación, cuánto corrige a la app y cómo apuntarlo a mano.
 import { SNOW_TYPES, REPORT_TYPES } from '../lib/conditions.js';
-import { todayLocal } from '../lib/resorts.js';
-import { el, num, span, cap, shortDay, relDay, leadOf, when } from './dom.js';
+import { hasDepth } from '../lib/report.js';
+import { todayLocal, tooSoon } from '../lib/resorts.js';
+import { el, num, cap, shortDay, relDay, leadOf, when } from './dom.js';
 import { app, lastBulletin } from './state.js';
 import { icon } from './icons.js';
 import { depthChart } from './charts.js';
-import { fold, status } from './common.js';
+import { fold, status, facts, typeName, depthText, kmText } from './common.js';
 
-const typeName = (b) => (b.type ? SNOW_TYPES[b.type].name : b.quality);
-/** «Parte de hoy a las 08:20», «Parte del miércoles 23». */
-const title = (b) => `Parte ${`de ${relDay(b.date)}`.replace('de el ', 'del ')}${b.time ? ` a las ${b.time}` : ''}`;
+/** «de hoy», «del miércoles 23». */
+const ofDay = (date) => `de ${relDay(date)}`.replace('de el ', 'del ');
+/** «Parte de hoy a las 08:20», o «Parte leído hoy a las 13:41» si la fuente no da la hora del parte. */
+const title = (b) => `Parte ${b.read ? `leído ${relDay(b.date)}` : ofDay(b.date)}${b.time ? ` a las ${b.time}` : ''}`;
+const link = (url, text, ...more) => el('a', { href: url, target: '_blank', rel: 'noopener' }, text, ...more);
 
 /** Resumen de una línea que lleva a la vista completa. */
 export function bulletinBar(f) {
@@ -18,8 +21,7 @@ export function bulletinBar(f) {
     const why = !f.resort.bulletin ? 'Sin parte automático. Apúntalo para afinar la previsión' : f.bulletinAt ? 'La estación no publica un parte reciente' : 'Aún no se ha leído el parte de la estación';
     return el('a', { href: '#parte', class: 'bar', 'data-key': 'bar' }, el('span', {}, why), icon('abrir', 18));
   }
-  const facts = [b.km != null && b.open && `${num(b.km)} km`, b.min != null && span([b.min, b.max], ' cm'), typeName(b)].filter(Boolean).join(' · ');
-  return el('a', { href: '#parte', class: 'bar', 'data-key': 'bar' }, el('span', {}, status(b), el('b', {}, facts), el('small', {}, title(b))), icon('abrir', 18));
+  return el('a', { href: '#parte', class: 'bar', 'data-key': 'bar' }, el('span', {}, status(b), el('b', {}, facts(b)), el('small', {}, title(b), b.depthDate && `, espesor ${ofDay(b.depthDate)}`)), icon('abrir', 18));
 }
 
 export function bulletinView(f) {
@@ -35,44 +37,55 @@ export function bulletinView(f) {
 
 function bulletinCard(f, b) {
   const source = f.resort.bulletin;
-  const meter = (label, value, total) => value != null && el('div', { class: 'gauge' }, el('span', {}, label), el('b', {}, num(value), total != null && el('small', {}, ` de ${num(total)}`)),
+  const snow = b.quality ?? typeName(b); const open = status(b);
+  const missing = [!snow && 'cómo está la nieve', !hasDepth(b) && 'el espesor'].filter(Boolean);
+  const [low, high] = source?.depths ?? ['Mínimo', 'Máximo'];
+  const meter = (label, value, total, text = num) => value != null && el('div', { class: 'gauge' }, el('span', {}, label), el('b', {}, text(value), total != null && el('small', {}, ` de ${num(total)}`)),
     total > 0 && el('span', { class: 'meter' }, el('i', { style: `width:${Math.min(100, (value / total) * 100)}%` })));
   return el('section', { class: 'card bulletin' },
-    el('header', {}, el('div', {}, el('p', { class: 'date' }, title(b)), el('h2', {}, b.quality ?? 'Sin dato de nieve')), status(b)),
-    el('div', { class: 'depths' }, b.min == null ? el('p', {}, 'El parte no indica espesores.') : [['Mínimo', b.min], ['Máximo', b.max]].map(([k, v]) => el('div', {}, el('b', {}, num(v), el('small', {}, ' cm')), el('span', {}, k)))),
-    meter('Pistas abiertas', b.runs, b.runsTotal), meter('Remontes abiertos', b.lifts, b.liftsTotal), meter('Kilómetros esquiables', b.km, b.kmTotal),
-    b.sectors?.length > 0 && sectorTable(b.sectors),
-    source && el('p', { class: 'note' }, 'Leído de ', el('a', { href: source.url, target: '_blank', rel: 'noopener' }, source.name, icon('fuera', 14)), '. Confírmalo con la estación antes de ir. ',
-      f.bulletinAt && `Comprobado el ${when(f.bulletinAt)}. `, el('button', { type: 'button', class: 'link', onclick: () => app.act('Leyendo el parte…', () => app.source.refresh(f.id, ['bulletin'])) }, 'Actualizar')));
+    el('header', {}, el('div', {}, el('p', { class: 'date' }, title(b)), el('h2', {}, snow || open || 'Sin dato de nieve')), snow && open),
+    hasDepth(b) && el('div', { class: 'depths' }, [[low, b.min], [high, b.max]].map(([k, v]) => v != null && el('div', {}, el('b', {}, num(v), el('small', {}, ' cm')), el('span', {}, k)))),
+    b.depthDate && el('p', { class: 'note' }, `La estación da este espesor desde ${relDay(b.depthDate)}.`),
+    b.open !== false && [
+      missing.length > 0 && el('p', { class: 'note' }, `El parte no dice ${missing.join(' ni ')}.`),
+      meter('Pistas abiertas', b.runs, b.runsTotal), meter('Remontes abiertos', b.lifts, b.liftsTotal), meter('Kilómetros esquiables', b.km, b.kmTotal, () => kmText(b)),
+      b.sectors?.length > 0 && sectorTable(b)],
+    source && el('p', { class: 'note' },
+      source.joint && `Parte conjunto de ${source.joint}. `,
+      'Leído de ', link(source.url, source.name, icon('fuera', 14)), b.credits?.length > 0 && [', que lo reúne de ', b.credits.map((c, i) => [i > 0 && ', ', link(c.url, c.name)])],
+      '. Confírmalo con ', b.site ? link(b.site, 'la estación') : 'la estación', ' antes de ir. ',
+      f.bulletinAt && `Comprobado el ${when(f.bulletinAt)}. `,
+      !tooSoon(f.resort, f.bulletinAt) && el('button', { type: 'button', class: 'link', onclick: () => app.act('Leyendo el parte…', () => app.source.refresh(f.id, ['bulletin'])) }, 'Actualizar')));
 }
 
-function sectorTable(sectors) {
+/** Pistas y remontes abiertos por sectores, o solo pistas por dificultad: lo que dé la fuente. */
+function sectorTable({ sectors, by = 'Sector' }) {
+  const lifts = sectors.some((s) => s.lifts);
   const cell = (x) => el('td', { class: 'n' }, x ? [el('b', {}, num(x[0])), ` de ${num(x[1])}`] : '–');
-  return el('table', { class: 'data sectors' }, el('thead', {}, el('tr', {}, el('th', {}, 'Sector'), el('th', { class: 'n' }, 'Pistas'), el('th', { class: 'n' }, 'Remontes'))),
-    el('tbody', {}, sectors.map((s) => el('tr', { class: !s.runs?.[0] && !s.lifts?.[0] && 'off' }, el('td', {}, s.name), cell(s.runs), cell(s.lifts)))));
+  return el('table', { class: 'data sectors' }, el('thead', {}, el('tr', {}, el('th', {}, by), el('th', { class: 'n' }, lifts ? 'Pistas' : 'Abiertas'), lifts && el('th', { class: 'n' }, 'Remontes'))),
+    el('tbody', {}, sectors.map((s) => el('tr', { class: !s.runs?.[0] && !s.lifts?.[0] && 'off' }, el('td', {}, s.name), cell(s.runs), lifts && cell(s.lifts)))));
 }
 
 /** Compara lo que calculaba la app con lo que dice el parte. */
 function effectCard(f, b) {
-  const was = b?.min != null && f.report.checks[b.date];
+  const was = hasDepth(b) && f.report.checks[b.depthDate ?? b.date];
   return el('section', { class: 'card' }, el('h3', {}, 'Cómo corrige la previsión'),
-    was && el('div', { class: 'versus' }, [['Base', was.base, b.min], ['Cima', was.cima, b.max]].map(([name, app_, real]) => el('div', {},
+    was && el('div', { class: 'versus' }, [['Base', was.base, b.min], ['Cima', was.cima, b.max]].map(([name, app_, real]) => real != null && el('div', {},
       el('span', {}, name), el('p', {}, el('span', {}, `${num(app_)} cm`), ' → ', el('b', {}, `${num(real)} cm`)), el('small', {}, app_ === real ? 'Coincidían' : `La app calculaba ${num(Math.abs(app_ - real))} cm ${app_ > real ? 'de más' : 'de menos'}`)))),
-    el('p', { class: 'note' }, was ? 'Los próximos días se calculan a partir del espesor y la nieve del parte.'
-      : b ? 'Este parte no trae espesores, así que la previsión sigue con su propio cálculo.' : 'Cuando haya un parte, los próximos días se calcularán a partir de él.'),
+    el('p', { class: 'note' }, was ? `Los días siguientes se calculan a partir ${b.depthDate ? `del espesor ${ofDay(b.depthDate)}` : b.type ? 'del espesor y la nieve del parte' : 'del espesor del parte'}.`
+      : b ? `Este parte no trae espesores, así que ${b.type ? 'solo corrige el estado de la nieve' : 'la previsión sigue con su propio cálculo'}.` : 'Cuando haya un parte, los próximos días se calcularán a partir de él.'),
     el('h4', {}, 'Espesor de la última semana y previsto (cm)'), depthChart(f));
 }
 
 function historyCard(f) {
-  const auto = new Map(f.bulletins.filter((b) => b.min != null || b.quality).map((b) => [b.date, b]));
+  const auto = new Map(f.bulletins.filter((b) => hasDepth(b) || typeName(b)).map((b) => [b.date, b]));
   const dates = [...new Set([...f.observations.map((o) => o.date), ...auto.keys()])].sort().reverse().slice(0, 14);
   if (!dates.length) return null;
-  const depth = (x) => (x?.min != null ? span([x.min, x.max], ' cm') : null);
   return el('section', { class: 'card' }, el('h3', {}, 'Historial de partes'), el('table', { class: 'data' },
     el('thead', {}, el('tr', {}, ['Día', 'Espesor', 'Nieve', ''].map((h) => el('th', {}, h)))),
     el('tbody', {}, dates.map((date) => {
       const a = auto.get(date); const own = f.observations.find((o) => o.date === date);
-      return el('tr', {}, el('td', {}, cap(leadOf(date) > -2 ? relDay(date) : shortDay(date))), el('td', {}, depth(own) ?? depth(a) ?? '–'), el('td', {}, own?.type ? SNOW_TYPES[own.type].name : a ? typeName(a) ?? '–' : '–'),
+      return el('tr', {}, el('td', {}, cap(leadOf(date) > -2 ? relDay(date) : shortDay(date))), el('td', {}, depthText(own) ?? depthText(a) ?? '–'), el('td', {}, own?.type ? SNOW_TYPES[own.type].name : a ? typeName(a) ?? '–' : '–'),
         el('td', { class: 'n' }, own && el('button', { type: 'button', class: 'link', 'aria-label': `Quitar lo apuntado ${relDay(date)}`, onclick: () => app.act('Recalculando…', () => app.source.unobserve(f.id, date)) }, 'Quitar')));
     }))),
   f.observations.length > 0 && el('p', { class: 'note' }, '«Quitar» borra lo que apuntaste a mano. El parte automático se conserva.'));

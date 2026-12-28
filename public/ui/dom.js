@@ -26,9 +26,9 @@ export const when = (iso) => new Intl.DateTimeFormat('es-ES', { day: 'numeric', 
 export const cap = (s) => s[0].toUpperCase() + s.slice(1);
 /** Número con coma decimal y signo menos tipográfico. */
 export const num = (x) => x.toLocaleString('es-ES').replace('-', '−');
-/** Horquilla: «3–8 cm», o un solo valor si coinciden. Con negativos usa «a» para no confundir los signos. */
-export const span = ([a, b], unit = '') => (a === b ? num(a) : `${num(a)}${a < 0 ? ' a ' : '–'}${num(b)}`) + unit;
+/** Horquilla: «3–8 cm», o un solo valor si coinciden. Con negativos usa «a» para no confundir los signos. No se parte al final de una línea. */
+export const span = ([a, b], unit = '') => (a === b ? num(a) : `${num(a)}${a < 0 ? ' a ' : '–\u2060'}${num(b)}`) + unit.replace(' ', '\u00a0');
 /** Días que faltan para una fecha: 0 es hoy. */
 export const leadOf = (date) => Math.round((utc(date) - utc(todayLocal())) / 864e5);
-/** «hoy», «mañana», «ayer» o el día de la semana. */
-export const relDay = (date) => ({ '-1': 'ayer', 0: 'hoy', 1: 'mañana' })[leadOf(date)] ?? `el ${dayName(date)}`;
+/** «hoy», «mañana», «ayer», «el jueves 31» o, si hace más de seis días, «el 28 de noviembre». */
+export const relDay = (date) => ({ '-1': 'ayer', 0: 'hoy', 1: 'mañana' })[leadOf(date)] ?? `el ${leadOf(date) < -6 ? fmt({ day: 'numeric', month: 'long' })(date) : dayName(date)}`;

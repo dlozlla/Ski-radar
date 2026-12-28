@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { nextJob } from '../src/jobs.js';
 import { parseHourly } from '../public/lib/openmeteo.js';
-import { RESORTS, todayLocal } from '../public/lib/resorts.js';
+import { RESORTS, resortById, sharing, todayLocal } from '../public/lib/resorts.js';
 import worker from '../src/worker.js';
 import { remote, LoginNeeded } from '../public/source.js';
-import { readSanIsidro, snowType } from '../src/bulletins.js';
+import { readSanIsidro, readLiftRadar, snowType } from '../src/bulletins.js';
 import { stubBody } from './helpers/openmeteo-stub.js';
 import { fakeD1 } from './helpers/d1.js';
 
@@ -17,12 +17,23 @@ const page = (changes = { '27/12/2026': todayLocal().split('-').reverse().join('
   assert.equal(html.split(from).length, 2, `«${from}» debe aparecer una sola vez`);
   return html.replace(from, to);
 }, FIXTURE);
-let env; let cookie; let upstream; let direct;
+/** Día a `n` días de hoy. */
+const day = (n) => new Date(Date.parse(`${todayLocal()}T12:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const LIFT = JSON.parse(readFileSync(new URL('fixtures/liftradar.json', import.meta.url), 'utf8'));
+/** Un archivo de LiftRadar con las fechas movidas para que la lectura sea de hoy. */
+const lift = (path) => JSON.parse(JSON.stringify(LIFT[path]).replace(/2026-\d\d-\d\d/g, (d) => day((Date.parse(d) - Date.parse('2026-12-27')) / 864e5)));
+let env; let cookie; let upstream; let direct; let asked;
 
 beforeEach(() => {
   env = { DB: fakeD1(), APP_PASSWORD: PASSWORD };
-  cookie = ''; direct = 0;
-  const ok = (url) => new Response(url.includes('open-meteo') ? stubBody(url) : page());
+  cookie = ''; direct = 0; asked = [];
+  const ok = (url) => {
+    if (url.includes('open-meteo')) return new Response(stubBody(url));
+    const path = url.match(/^https:\/\/liftradar\.eu\/(.+)\.json$/)?.[1];
+    if (!path) return new Response(page());
+    asked.push(path);
+    return LIFT[path] ? Response.json(lift(path)) : new Response('<html>', { status: 404 });
+  };
   upstream = { worker: ok, browser: ok };
   let inWorker = 0;
   globalThis.fetch = async (url, options = {}) => {
@@ -105,8 +116,51 @@ test('si la página del parte falla o cambia, se avisa y se conserva el último'
     assert.equal(f.bulletins[0].max, 50);
     assert.equal(f.error, null); // no se confunde con un fallo de la previsión
   }
-  await remote.follow(['formigal']);
-  await assert.rejects(remote.call('followed/formigal/refresh', 'POST', { kind: 'bulletin' }), /no tiene parte/);
+  await remote.follow(['port-del-comte']);
+  await assert.rejects(remote.call('followed/port-del-comte/refresh', 'POST', { kind: 'bulletin' }), /no tiene parte/);
+});
+
+test('LiftRadar: el espesor corrige desde el día en que cambió, no desde el de la lectura', async () => {
+  await remote.login(PASSWORD);
+  await remote.follow(['plan-de-corones']);
+  const f = (await remote.load()).find((x) => x.id === 'plan-de-corones');
+  const [b] = f.bulletins;
+  assert.deepEqual([b.date, b.time, b.read, b.min, b.max, b.depthDate], [todayLocal(), '13:41', true, 15, 60, day(-6)]);
+  assert.deepEqual(Object.keys(f.report.checks), [day(-6)]);
+  const [base, top] = ['base', 'cima'].map((band) => f.report.trail[band].find((x) => x.date === day(-6)).depth);
+  assert.ok(base >= 15 && base <= 17 && top >= 60 && top <= 62, `${base} ${top}`); // lo del parte y lo que nieva esa hora
+  assert.deepEqual(asked, ['json/it/kronplatz', 'history/it/kronplatz']);
+});
+
+test('LiftRadar: un parte conjunto se lee una vez para las dos estaciones, y no se repite antes de una hora', async () => {
+  await remote.login(PASSWORD);
+  await remote.follow(['formigal', 'panticosa']);
+  await remote.refresh('panticosa', ['bulletin']);
+  assert.deepEqual(asked, ['json/es/formigal-panticosa']);
+  const list = await remote.load();
+  for (const id of ['formigal', 'panticosa']) {
+    const f = list.find((x) => x.id === id);
+    assert.deepEqual([f.bulletins.length, f.bulletins[0].type, f.report.models.best_match.cima[0].depth], [1, 'humeda', 130], id);
+  }
+  env.DB.raw.exec(`UPDATE bulletin_checks SET bulletin_at = '${new Date(Date.now() - 3601e3).toISOString()}'`);
+  await remote.refresh('panticosa', ['bulletin']);
+  assert.equal(asked.length, 2);
+});
+
+test('LiftRadar: se distingue entre no haber parte y no poder leerlo', async () => {
+  await remote.login(PASSWORD);
+  const followed = async () => (await remote.load()).find((x) => x.id === 'baqueira-beret');
+  upstream.worker = (url) => (url.includes('open-meteo') ? new Response(stubBody(url)) : Response.json({ ...lift('json/es/baqueira-beret'), status: 'no_report' }));
+  await remote.follow(['baqueira-beret']);
+  let f = await followed();
+  assert.deepEqual([f.bulletins.length, f.bulletinError, f.bulletinAt != null], [0, null, true]);
+  env.DB.raw.exec('DELETE FROM bulletin_checks');
+  for (const [answer, message] of [[() => new Response('<html>', { status: 404 }), /LiftRadar respondió 404/], [() => new Response('<html>'), /datos inesperados/], [() => Response.json({ status: 'open' }), /han cambiado/]]) {
+    upstream.worker = answer;
+    await remote.refresh('baqueira-beret', ['bulletin']);
+    f = await followed();
+    assert.match(f.bulletinError, message);
+  }
 });
 
 test('un parte más nuevo que la previsión guardada cuenta, pero no al mirar lo que se decía antes', async () => {
@@ -136,6 +190,42 @@ test('leer el parte de San Isidro', () => {
   assert.deepEqual([closed.open, closed.km, closed.runs, closed.lifts, closed.min, closed.max, closed.type, closed.quality], [false, 0, 0, 0, null, null, null, null]);
   assert.throws(() => readSanIsidro('<p>Estación abierta</p>'), /ha cambiado/);
   assert.throws(() => readSanIsidro(page({ 'data-modo="real"': 'data-modo="ejemplo"' })), /datos reales/);
+});
+
+test('leer un parte de LiftRadar', () => {
+  const read = (id, change, history) => readLiftRadar({ ...LIFT[`json/${id}`], ...change }, history);
+  const snow = (valley_cm, mountain_cm, condition = null, condition_type = null) => ({ snow: { valley_cm, mountain_cm, condition, condition_type } });
+  // La estación no dice de cuándo es el parte: vale la hora de lectura, y se avisa
+  assert.deepEqual(read('es/baqueira-beret'), {
+    date: '2026-12-27', time: '13:41', read: true, open: true, km: 125, kmTotal: 175, kmAbout: true, runs: 94, runsTotal: 133, lifts: 34, liftsTotal: 36,
+    min: 60, max: 100, depthDate: null, quality: null, type: null, by: 'Pistas',
+    sectors: [['Verdes y azules', [54, 55]], ['Rojas', [36, 56]], ['Negras', [4, 15]], ['Itinerarios', [0, 7]]].map(([name, runs]) => ({ name, runs, lifts: null })),
+    site: 'https://www.baqueira.es', credits: [{ name: 'baqueira.es', url: 'https://www.baqueira.es/' }],
+  });
+  const formigal = read('es/formigal-panticosa');
+  assert.deepEqual([formigal.time, formigal.read, formigal.quality, formigal.type, formigal.credits.length], ['08:48', false, 'Húmeda', 'humeda', 2]);
+  assert.equal(read('es/formigal-panticosa', { lifts_updated_at: '2026-12-28T08:00:00+01:00' }).read, true); // una hora futura no puede ser
+  const kept = read('es/baqueira-beret', { status_from: '2026-12-26T13:40:00+01:00' }); // falló la última lectura: los datos son de la anterior
+  assert.deepEqual([kept.date, kept.time], ['2026-12-26', '13:40']);
+  const closed = read('es/alto-campoo');
+  assert.deepEqual([closed.date, closed.open, closed.km, closed.runs, closed.min, closed.max, closed.type], ['2026-12-27', false, 0, 0, null, null, null]);
+  assert.equal(read('es/baqueira-beret', { status: 'no_report' }), null);
+  assert.throws(() => read('es/baqueira-beret', { status: 'abierta' }), /han cambiado/);
+
+  // Los remontes van en directo, pero el espesor es de cuando la estación lo cambió
+  const kronplatz = (history) => { const b = read('it/kronplatz', {}, history); return [b.date, b.read, b.min, b.max, b.depthDate]; };
+  assert.deepEqual(kronplatz(LIFT['history/it/kronplatz']), ['2026-12-27', true, 15, 60, '2026-12-21']);
+  assert.deepEqual(kronplatz({ runs: { time: ['2026-12-26T08:24:08+01:00', '2026-12-27T08:24:30+01:00'], valley_cm: [10, 15], mountain_cm: [60, 60] } }).at(-1), null); // cambió hoy
+
+  // Solo se cuenta lo que se sabe
+  const known = (...args) => { const b = read('es/baqueira-beret', snow(...args)); return [b.min, b.max, b.quality, b.type]; };
+  assert.deepEqual(known(0, 0), [null, null, null, null]);
+  assert.deepEqual(known(null, 120), [null, 120, null, null]);
+  assert.deepEqual(known(0, 60, 'Polvo-dura', 'powder'), [0, 60, 'Polvo-dura', 'polvo_dura']);
+  assert.deepEqual(known(10, 60, null, 'windblown'), [10, 60, 'Venteada', null]);
+  assert.deepEqual(known(10, 60, null, 'packed'), [10, 60, null, 'polvo_dura']);
+  const french = readLiftRadar({ ...LIFT['json/es/baqueira-beret'], country: 'fr', ...snow(10, 60, 'Douce', 'packed') });
+  assert.deepEqual([french.quality, french.type], [null, 'polvo_dura']);
 });
 
 test('los estados de la nieve se traducen, y los desconocidos no se adivinan', () => {
@@ -196,7 +286,7 @@ test('un parte real corrige el espesor; se valida la entrada', async () => {
 test('nextJob: respeta plazos, espera tras un fallo y elige lo más atrasado', () => {
   const now = Date.parse('2027-01-10T12:00:00Z');
   const ago = (h) => new Date(now - h * 3600e3).toISOString();
-  const row = (o) => ({ resort: 'san-isidro', history_at: ago(1), history_tried_at: ago(1), forecast_at: ago(1), forecast_tried_at: ago(1), bulletin_at: ago(0.5), bulletin_tried_at: ago(0.5), ...o });
+  const row = (o) => ({ resort: 'san-isidro', history_at: ago(1), history_tried_at: ago(1), forecast_at: ago(1), forecast_tried_at: ago(1), bulletin_at: ago(0), bulletin_tried_at: ago(0), ...o });
   assert.equal(nextJob([row()], now), null);
   assert.equal(nextJob([row({ forecast_at: ago(7), forecast_tried_at: ago(7) })], now).kind, 'forecast');
   assert.equal(nextJob([row({ forecast_at: ago(7), forecast_tried_at: ago(0.5) })], now), null);
@@ -204,15 +294,23 @@ test('nextJob: respeta plazos, espera tras un fallo y elige lo más atrasado', (
   assert.equal(nextJob([row({ forecast_at: ago(7), forecast_tried_at: ago(7) }), row({ resort: 'astun', history_at: ago(72), history_tried_at: ago(72) })], now).resort, 'astun');
 });
 
-test('nextJob: el parte, cada hora y de día, y solo donde hay de dónde leerlo', () => {
-  const at = (t) => Date.parse(`2027-01-10T${t}:00Z`);
-  const row = (resort, now, bulletin) => { const t = new Date(now - 600e3).toISOString(); return { resort, history_at: t, history_tried_at: t, forecast_at: t, forecast_tried_at: t, bulletin_at: bulletin, bulletin_tried_at: bulletin }; };
-  const noon = at('12:00'); const night = at('23:00');
-  assert.equal(nextJob([row('san-isidro', noon, '2027-01-10T10:59:00.000Z')], noon).kind, 'bulletin');
-  assert.equal(nextJob([row('san-isidro', noon, '2027-01-10T11:30:00.000Z')], noon), null);
-  assert.equal(nextJob([row('san-isidro', night, '2027-01-10T19:00:00.000Z')], night), null);
-  assert.equal(nextJob([row('san-isidro', night, null)], night).kind, 'bulletin'); // el primero no espera
-  assert.equal(nextJob([row('formigal', noon, null)], noon), null);
+test('nextJob: el parte se lee a las horas en que cada fuente trae novedades', () => {
+  // Hora local, en invierno y en verano: la última lectura y si a la hora dada toca otra
+  const due = (resort, last, now, zone = '+01:00') => {
+    const at = (t) => new Date(`${zone === '+01:00' ? '2027-01' : '2027-04'}-${t}:00${zone}`);
+    const recent = new Date(at(now) - 600e3).toISOString(); const read = last && at(last).toISOString();
+    return nextJob([{ resort, history_at: recent, history_tried_at: recent, forecast_at: recent, forecast_tried_at: recent, bulletin_at: read, bulletin_tried_at: read }], at(now).getTime())?.kind === 'bulletin';
+  };
+  for (const [resort, last, now, expected, zone] of [
+    ['san-isidro', '10T12:59', '10T13:00', true], ['san-isidro', '10T13:01', '10T13:59', false],
+    ['san-isidro', '10T21:02', '11T06:59', false], ['san-isidro', '10T21:02', '11T07:00', true],
+    ['cerler', '10T09:03', '10T09:59', false], ['cerler', '10T09:03', '10T10:03', true], ['cerler', '10T10:03', '10T13:59', false],
+    ['cerler', '10T10:03', '10T14:00', true], ['cerler', '10T14:01', '11T08:59', false], ['cerler', '10T14:01', '11T09:00', true],
+    ['cerler', '10T09:40', '10T10:39', false], ['cerler', '10T09:40', '10T10:40', true], // nunca dos veces en una hora
+    ['cerler', '10T10:03', '11T03:00', true], // quedó una pendiente
+    ['cerler', '10T14:01', '11T08:59', false, '+02:00'], ['cerler', '10T14:01', '11T09:00', true, '+02:00'],
+    ['cerler', null, '10T03:00', true], ['port-del-comte', null, '10T10:00', false],
+  ]) assert.equal(due(resort, last, now, zone), expected, `${resort}: ${last} y ${now}`);
 });
 
 test('los modelos con menos alcance se recortan donde acaban sus datos', () => {
@@ -247,4 +345,8 @@ test('se conservan 36 h completas y luego una captura por día, sin tocar otras 
 test('el catálogo es coherente', () => {
   assert.equal(new Set(RESORTS.map((r) => r.id)).size, RESORTS.length);
   for (const r of RESORTS) assert.ok(r.top > r.base && r.lat > 36 && r.lat < 47 && r.lon > -8 && r.lon < 13, r.id);
+  // Solo comparten parte las que lo dicen
+  for (const r of RESORTS.filter((x) => x.bulletin)) assert.equal(sharing(r).length, r.bulletin.joint ? 2 : 1, r.id);
+  assert.deepEqual(RESORTS.filter((r) => !r.bulletin).map((r) => r.id), ['port-del-comte']);
+  assert.equal(resortById('san-isidro').bulletin.name, 'San-Isidro.NET');
 });

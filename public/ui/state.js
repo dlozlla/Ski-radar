@@ -31,6 +31,8 @@ export const modelOf = (id = ui.model) => MODELS.find((m) => m.id === id);
 export const daysOf = (f, model = ui.model, band = ui.band) => (f?.report?.models[model]?.[band] ?? [])
   .filter((d) => leadOf(d.date) >= 0 && leadOf(d.date) < horizon());
 export const dayOf = (f, date, model, band) => daysOf(f, model, band).find((d) => d.date === date);
+/** En qué coinciden o discrepan los modelos sobre un día, a la altitud elegida. */
+export const agreementOf = (f, date) => f?.report?.consensus[ui.band].find((c) => c.date === date);
 /** Días con detalle completo que da algún modelo. */
 export const firmDates = (f) => [...new Set(MODELS.flatMap((m) => daysOf(f, m.id).map((d) => d.date)))].filter((d) => tier(d) === 0).sort();
 
