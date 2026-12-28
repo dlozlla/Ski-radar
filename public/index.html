@@ -32,12 +32,6 @@
 </head>
 <body>
 <p id="demo" class="banner" hidden>Demo: la meteorología y los partes son inventados.</p>
-<form id="login" class="card" hidden>
-  <h1>Ski Radar</h1>
-  <label>Contraseña <input name="password" type="password" autocomplete="current-password" required></label>
-  <p id="login-error" class="error" role="alert"></p>
-  <button>Entrar</button>
-</form>
 <header id="title"></header>
 <main id="view"></main>
 <p id="status" role="status"></p>
@@ -45,6 +39,7 @@
 <dialog id="picker">
   <form method="dialog">
     <h2>Mis estaciones</h2>
+    <p class="note">Solo cambia lo que ves en este dispositivo.</p>
     <div id="options"></div>
     <menu><button value="cancel" class="ghost">Cancelar</button><button value="ok">Guardar</button></menu>
   </form>

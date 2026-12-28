@@ -1,5 +1,5 @@
 // Vista «Parte»: lo que publica la estación, cuánto corrige a la app y cómo apuntarlo a mano.
-import { SNOW_TYPES, REPORT_TYPES } from '../lib/conditions.js';
+import { SNOW_TYPES, REPORT_TYPES, REPORT_DAYS } from '../lib/conditions.js';
 import { hasDepth } from '../lib/report.js';
 import { todayLocal, tooSoon } from '../lib/resorts.js';
 import { el, num, cap, shortDay, relDay, leadOf, when } from './dom.js';
@@ -88,11 +88,12 @@ function historyCard(f) {
       return el('tr', {}, el('td', {}, cap(leadOf(date) > -2 ? relDay(date) : shortDay(date))), el('td', {}, depthText(own) ?? depthText(a) ?? '–'), el('td', {}, own?.type ? SNOW_TYPES[own.type].name : a ? typeName(a) ?? '–' : '–'),
         el('td', { class: 'n' }, own && el('button', { type: 'button', class: 'link', 'aria-label': `Quitar lo apuntado ${relDay(date)}`, onclick: () => app.act('Recalculando…', () => app.source.unobserve(f.id, date)) }, 'Quitar')));
     }))),
-  f.observations.length > 0 && el('p', { class: 'note' }, '«Quitar» borra lo que apuntaste a mano. El parte automático se conserva.'));
+  f.observations.length > 0 && el('p', { class: 'note' }, '«Quitar» borra lo apuntado a mano, también para los demás. El parte automático se conserva.'));
 }
 
 function manualCard(f) {
   const today = todayLocal();
+  const first = new Date(Date.parse(today) - REPORT_DAYS * 864e5).toISOString().slice(0, 10);
   const input = (name, label, p) => el('label', {}, label, el('input', { name, ...p }));
   const save = (e) => {
     e.preventDefault();
@@ -101,12 +102,12 @@ function manualCard(f) {
     app.act('Recalculando…', () => app.source.observe(f.id, { date: v.date, min: cm(v.min), max: cm(v.max), type: v.type || null }));
   };
   const form = el('form', { class: 'manual', onsubmit: save },
-    input('date', 'Día', { type: 'date', required: true, max: today, value: today }),
+    input('date', 'Día', { type: 'date', required: true, min: first, max: today, value: today }),
     el('label', {}, 'Nieve en pista', el('select', { name: 'type' }, el('option', { value: '' }, 'Sin indicar'), REPORT_TYPES.map((t) => el('option', { value: t }, SNOW_TYPES[t].name)))),
     input('min', 'Mínimo (cm)', { type: 'number', min: 0, max: 1000, inputmode: 'numeric' }),
     input('max', 'Máximo (cm)', { type: 'number', min: 0, max: 1000, inputmode: 'numeric' }),
     el('button', {}, 'Guardar'));
-  if (f.resort.bulletin) return fold('manual', 'Corregir a mano', 'Lo que pongas manda sobre el parte automático.', form);
+  if (f.resort.bulletin) return fold('manual', 'Corregir a mano', 'Lo que pongas manda sobre el parte automático y vale para todos.', form);
   return el('section', { class: 'card' }, el('h3', {}, 'Apuntar el parte'),
-    el('p', { class: 'note' }, 'Copia el espesor, el tipo de nieve o las dos cosas del parte de la estación.'), form);
+    el('p', { class: 'note' }, 'Copia el espesor, el tipo de nieve o las dos cosas del parte de la estación. Vale para todos los que la siguen.'), form);
 }

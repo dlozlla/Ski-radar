@@ -1,6 +1,7 @@
 // Vista «Previsión»: la semana de un vistazo, el día elegido y, plegado, todo lo demás.
 import { MODELS, AUTO } from '../lib/models.js';
 import { SNOW_TYPES, POWDER, PART_DAYS } from '../lib/conditions.js';
+import { PAUSE } from '../lib/openmeteo.js';
 import { TIERS } from '../lib/report.js';
 import { el, weekday, dayNum, dayName, longDay, relDay, when, num, span, cap, leadOf } from './dom.js';
 import { ui, app, set, tier, modelOf, daysOf, dayOf, agreementOf, firmDates, rangeOf, defaultDate, bestOf, levelName, lastBulletin } from './state.js';
@@ -169,8 +170,9 @@ function trendCard(f) {
 }
 
 function footer(f) {
+  const fresh = !f.live && Date.now() - Date.parse(f.fetchedAt) < PAUSE;
   return el('footer', {},
-    el('p', {}, `Previsión del ${when(f.fetchedAt)}${f.live ? ', pedida desde tu navegador' : ''}. `, el('button', { type: 'button', class: 'link', onclick: () => app.act('Actualizando…', () => app.source.refresh(f.id)) }, 'Actualizar')),
+    el('p', {}, `Previsión del ${when(f.fetchedAt)}${f.live ? ', pedida desde tu navegador' : ''}. `, !fresh && el('button', { type: 'button', class: 'link', onclick: () => app.act('Actualizando…', () => app.source.refresh(f.id)) }, 'Actualizar')),
     f.error && el('p', {}, `La última descarga del servidor falló: ${f.error}.`),
     el('p', {}, 'Meteorología de ', el('a', { href: 'https://open-meteo.com/' }, 'Open-Meteo'), '. Estimación orientativa: no valora el riesgo de aludes.'));
 }

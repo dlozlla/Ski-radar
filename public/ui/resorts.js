@@ -6,14 +6,21 @@ import { app, data, dayOf, agreementOf, firmDates, bestOf, set, ui, lastBulletin
 import { icon } from './icons.js';
 import { chip, doubtKey, status, facts, isRecent } from './common.js';
 
+/** Lo que ve quien entra por primera vez, o quien ha quitado todas. */
+export const welcomeView = () => el('section', { class: 'card welcome' },
+  el('img', { src: 'icon.svg', alt: '', width: 88, height: 88 }),
+  el('h2', {}, '¿Qué día estará mejor la nieve?'),
+  el('p', {}, 'Elige tus estaciones y verás de un vistazo la nota de cada día, la nieve que se espera y el parte.'),
+  el('button', { type: 'button', class: 'wide', 'data-key': 'pick', onclick: openPicker }, 'Elegir estaciones'),
+  el('p', { class: 'note' }, 'Tu lista se guarda en este dispositivo: cada persona tiene la suya.'));
+
 export function resortsView() {
   const dates = [...new Set(data.followed.flatMap(firmDates))].sort().slice(0, 7);
   return [
-    data.followed.length > 0 && el('p', { class: 'note' }, 'Nota de cada día, de 0 a 100. Toca una estación para ver su previsión.',
+    el('p', { class: 'note' }, 'Nota de cada día, de 0 a 100. Toca una estación para ver su previsión.',
       data.followed.some((f) => dates.some((d) => dayOf(f, d) && agreementOf(f, d).split.score)) && doubtKey()),
     dates.length > 0 && el('div', { class: 'cells heads', 'aria-hidden': 'true' }, dates.map((d) => el('span', {}, leadOf(d) === 0 ? 'Hoy' : cap(weekday(d)), el('b', {}, dayNum(d))))),
     ...data.followed.map((f) => resortCard(f, dates)),
-    !data.followed.length && el('section', { class: 'card' }, el('h2', {}, 'Aún no sigues ninguna estación'), el('p', {}, 'Elige una o varias y empezaremos a guardar su previsión cada 6 horas.')),
     el('button', { type: 'button', class: 'wide', 'data-key': 'pick', onclick: openPicker }, 'Añadir o quitar estaciones')];
 }
 
@@ -48,11 +55,12 @@ export function openPicker() {
 export function closePicker() {
   if ($('#picker').returnValue !== 'ok') return;
   const chosen = [...document.querySelectorAll('#options input:checked')].map((i) => i.value);
-  const add = chosen.filter((id) => !data.followed.some((f) => f.id === id));
-  const drop = data.followed.map((f) => f.id).filter((id) => !chosen.includes(id));
-  if (!add.length && !drop.length) return;
-  app.act(add.length ? `Descargando ${num(add.length)} ${add.length > 1 ? 'estaciones' : 'estación'}…` : 'Guardando…', async () => {
-    for (const id of drop) await app.source.unfollow(id);
-    if (add.length) await app.source.follow(add);
+  const before = data.followed.map((f) => f.id);
+  const kept = before.filter((id) => chosen.includes(id));
+  const add = chosen.filter((id) => !kept.includes(id));
+  if (!add.length && kept.length === before.length) return;
+  app.act(add.length ? `Cargando ${num(add.length)} ${add.length > 1 ? 'estaciones' : 'estación'}…` : 'Guardando…', async () => {
+    await app.source.choose([...kept, ...add]);
+    if (!before.length && add.length > 1) location.hash = 'estaciones'; // al estrenar la lista, primero se comparan
   });
 }

@@ -9,5 +9,5 @@ export function fakeD1() {
     all: async () => ({ results: db.prepare(sql).all(...args) }),
     first: async (col) => { const r = db.prepare(sql).get(...args); return r ? (col ? r[col] : r) : null; },
   });
-  return { prepare: (sql) => stmt(sql), batch: async (list) => { for (const s of list) await s.run(); }, raw: db };
+  return { prepare: (sql) => stmt(sql), batch: async (list) => { const out = []; for (const s of list) out.push(await s.all()); return out; }, raw: db };
 }

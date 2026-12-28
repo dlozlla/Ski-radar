@@ -1,13 +1,14 @@
 // Descargas pendientes: historial y previsión de Open-Meteo, y el parte de cada estación.
 // El plan gratuito da 10 ms de CPU por ejecución, así que el Worker no interpreta la meteorología:
 // la guarda como texto y la calcula el navegador. El parte es pequeño y sí se lee aquí.
-import { weatherUrl } from '../public/lib/openmeteo.js';
+import { weatherUrl, PAUSE } from '../public/lib/openmeteo.js';
 import { resortById, sharing, timeLocal, tooSoon } from '../public/lib/resorts.js';
 import { fetchBulletin, SOURCES } from './bulletins.js';
 
 const HOUR = 3600e3;
 const EVERY = { history: 24 * HOUR, forecast: 6 * HOUR };
 const RETRY = 1 * HOUR; // espera tras un fallo
+const RETRY_BY_HAND = HOUR / 6; // lo mismo, si alguien pide reintentarlo
 const MAX_BODY = 1.9e6; // D1 admite 2 MB por fila
 
 /** Elige la descarga más atrasada, o null si todo está al día. */
@@ -33,6 +34,13 @@ export function nextJob(rows, now = Date.now()) {
     }
   }
   return best;
+}
+
+/** Si se acaba de intentar una descarga y no toca repetirla, aunque alguien la pida a mano: las fuentes son gratuitas y no se abusa de ellas. */
+export function justTried(row, kind, now = Date.now()) {
+  const done = row[`${kind}_at`]; const tried = row[`${kind}_tried_at`];
+  const pause = tried !== done ? RETRY_BY_HAND : kind === 'bulletin' ? resortById(row.resort).bulletin.pause : PAUSE;
+  return tried != null && now - Date.parse(tried) < pause;
 }
 
 /** Hace una descarga. Devuelve el mensaje de error, o null si ha ido bien. */

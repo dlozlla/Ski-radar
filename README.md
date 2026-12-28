@@ -4,6 +4,8 @@ Sigue una o varias estaciones de esquí y estima la meteorología, el espesor y 
 
 Está pensada para el móvil, con cuatro pestañas: **Previsión** (el mejor día, la semana de un vistazo y el detalle del día que toques), **Parte**, **Estaciones** y **Ajustes**.
 
+No hay cuentas ni contraseña: cada dispositivo guarda su propia lista de estaciones.
+
 Funciona en el plan gratuito de Cloudflare. **[Guía: qué es cada pieza y cómo desplegarla](docs/cloudflare.md)**.
 
 El catálogo incluye 43 estaciones: Cordillera Cantábrica y Galicia, Pirineo aragonés y catalán, Andorra, Sierra Nevada, Los 3 Valles y Dolomitas.
@@ -14,14 +16,13 @@ Necesita Node.js 22.13 o posterior.
 
 ```sh
 npm install
-cp .dev.vars.example .dev.vars   # contraseña para pruebas en local
-npm run dev                      # http://localhost:8787, con Worker y base de datos simulados
+npm run dev   # http://localhost:8787, con Worker y base de datos simulados
 npm test
 ```
 
-Con `?demo` al final de la dirección, la app usa meteorología inventada y no necesita contraseña ni servidor.
+Con `?demo` al final de la dirección, la app usa meteorología inventada y no necesita servidor.
 
-En local las tareas programadas no se lanzan solas: usa el botón «Actualizar».
+En local las tareas programadas no se lanzan solas. Al elegir una estación se descargan sus datos y, una hora después, aparece el botón «Actualizar».
 
 ## Qué calcula
 
@@ -55,7 +56,7 @@ LiftRadar también tiene San Isidro, pero sin espesor ni tipo de nieve, que son 
 
 Lo que una estación no publica no se rellena: la app lo dice y sigue con su cálculo. El 27 de diciembre de 2026, de las 41 estaciones del catálogo que se leen de LiftRadar, 33 daban el espesor y 12 el tipo de nieve. En las Dolomitas el espesor viene sin fecha: la app busca en el historial de LiftRadar desde qué día es el mismo, y corrige desde entonces.
 
-Si falta algo o el automático se equivoca, se pueden apuntar a mano los espesores, el estado de las pistas o las dos cosas: lo apuntado manda.
+Si falta algo o el automático se equivoca, se pueden apuntar a mano los espesores, el estado de las pistas o las dos cosas. Lo apuntado manda, y vale para todos los que usan la app.
 
 El cálculo sigue a partir del parte:
 
@@ -86,7 +87,7 @@ ECMWF da un valor cada 6 horas a partir del sexto día; Open-Meteo interpola las
 | `src/jobs.js` | Qué descargar y cuándo |
 | `src/bulletins.js` | Lectura del parte de cada estación |
 | `src/db.js` | Tablas y consultas de D1 |
-| `src/auth.js` | Contraseña y sesión |
+| `src/list.js` | Lista de estaciones de cada dispositivo |
 | `public/app.js`, `public/ui/` | Navegación y una vista por pestaña |
 | `public/source.js` | De dónde salen los datos |
 | `public/lib/report.js` | Reúne modelos, altitudes y partes |
@@ -97,6 +98,8 @@ ECMWF da un valor cada 6 horas a partir del sexto día; Open-Meteo interpola las
 ## Limitaciones
 
 - Los umbrales salen de la bibliografía y del sentido común. **Aún no están contrastados con una temporada de partes reales.**
+- La lista de estaciones vive en cada navegador: se pierde si se borran sus datos y no pasa sola de un dispositivo a otro.
+- Cualquiera que tenga la dirección puede apuntar partes a mano, o quitarlos.
 - No conoce la nieve producida, el pisado ni las acumulaciones por viento. Lo corrige el parte.
 - Los partes pueden llegar tarde o con errores: la app dice de cuándo son y enlaza la web de cada estación. Si una fuente cambia de formato, avisa y sigue con el último parte hasta que se ajuste el lector.
 - Formigal y Panticosa, y Astún y Candanchú, publican un solo parte para las dos.

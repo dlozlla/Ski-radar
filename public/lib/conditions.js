@@ -17,6 +17,7 @@ export const SNOW_TYPES = {
 };
 /** Estados que puede traer un parte: se refieren a las pistas. */
 export const REPORT_TYPES = ['polvo', 'polvo_dura', 'dura', 'primavera', 'humeda', 'hielo'];
+export const REPORT_DAYS = 90; // un parte más antiguo ya no cambia nada
 export const POWDER = ['Nada', 'Poca', 'Probable', 'Alta'];
 
 /** Estado de la nieve en pista, que se pisa cada noche. */
