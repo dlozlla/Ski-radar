@@ -2,9 +2,9 @@
 import { MODELS } from '../lib/models.js';
 import { RESORTS } from '../lib/resorts.js';
 import { el } from './dom.js';
-import { app, set, ui } from './state.js';
+import { set, ui } from './state.js';
 
-export function settingsView(logout) {
+export function settingsView() {
   const sources = [...new Map(RESORTS.filter((r) => r.bulletin).map((r) => [r.bulletin.name, r.bulletin])).values()];
   return [
     el('section', { class: 'card' }, el('h3', {}, 'Modelo de predicción'), el('p', { class: 'note' }, 'Automático va bien para casi todo. Cambiarlo afecta a todas las notas, gráficas y estados de la nieve.'),
@@ -15,6 +15,5 @@ export function settingsView(logout) {
     el('section', { class: 'card' }, el('h3', {}, 'De dónde salen los datos'),
       el('p', {}, 'La meteorología es de ', el('a', { href: 'https://open-meteo.com/' }, 'Open-Meteo'), ' (CC BY 4.0). El espesor y el tipo de nieve los estima esta app hora a hora, y se corrigen con el parte de la estación.'),
       el('p', {}, 'Los partes se leen de ', sources.map((s, i) => [i > 0 && ' y ', el('a', { href: s.home ?? s.url }, s.name), s.license && ` (${s.license})`]), ', y se traducen a los tipos de nieve de la app.'),
-      el('p', { class: 'note' }, 'La nota mezcla la nieve (60 %) y el tiempo (40 %), y baja si hay poco espesor o viento fuerte. No valora el riesgo de aludes.')),
-    !app.source.demo && el('button', { type: 'button', class: 'wide ghost', onclick: logout }, 'Cerrar sesión')];
+      el('p', { class: 'note' }, 'La nota mezcla la nieve (60 %) y el tiempo (40 %), y baja si hay poco espesor o viento fuerte. No valora el riesgo de aludes.'))];
 }

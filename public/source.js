@@ -6,8 +6,7 @@ import { demoWeather, demoBulletins } from './lib/demo.js';
 
 const FRESH_MS = 7 * 3600e3;
 const MAX_COMPARE = 7;
-const BURST = 5; // estaciones que se piden de golpe; el resto espera al reloj para no agotar el cupo por minuto
-export class LoginNeeded extends Error {}
+const BURST = 5; // previsiones que se piden de golpe; el resto espera al reloj para no agotar el cupo por minuto
 
 const yesterdayOf = (day) => new Date(Date.parse(`${day}T12:00Z`) - 864e5).toISOString().slice(0, 10);
 /** Calcula el informe con los partes. `past` es para una captura antigua: los posteriores no deben influir en lo que decía entonces. */
@@ -21,7 +20,6 @@ function onePerDay(captures) {
 async function getJson(url, options) {
   const r = await fetch(url, options).catch(() => { throw new Error('no hay conexión'); });
   const data = await r.json().catch(() => null);
-  if (r.status === 401 && !url.endsWith('/login')) throw new LoginNeeded();
   if (!r.ok || !data) throw new Error(data?.error ?? data?.reason ?? `el servidor respondió ${r.status}`);
   return data;
 }
@@ -29,8 +27,6 @@ async function getJson(url, options) {
 export const remote = {
   demo: false,
   call: (path, method = 'GET', body) => getJson(`/api/${path}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }),
-  login(password) { return this.call('login', 'POST', { password }); },
-  logout() { return this.call('logout', 'POST', {}); },
 
   async load() {
     const list = await this.call('state');
@@ -41,7 +37,7 @@ export const remote = {
       const stale = !f.captures[0] || Date.now() - Date.parse(f.captures[0].fetchedAt) > FRESH_MS;
       const mayAsk = !stale || direct-- > 0;
       if (!f.captures[0] && !mayAsk) return { ...out, pending: true };
-      try { Object.assign(out, await this.current(resort, f, stale && mayAsk)); } catch (e) { if (e instanceof LoginNeeded) throw e; out.error ??= e.message; }
+      try { Object.assign(out, await this.current(resort, f, stale && mayAsk)); } catch (e) { out.error ??= e.message; }
       return out;
     }));
   },
@@ -68,14 +64,17 @@ export const remote = {
     })));
   },
 
-  async follow(ids) {
-    await this.call('followed', 'POST', { ids });
-    const first = ids.slice(0, BURST);
-    // Los partes, de uno en uno: así, el que comparten dos estaciones se lee una sola vez
-    const bulletins = async () => { for (const id of first) if (resortById(id).bulletin) await this.refresh(id, ['bulletin']); };
-    await Promise.all([...first.map((id) => this.refresh(id, ['history', 'forecast'])), bulletins()]);
+  /** Cambia la lista de este dispositivo y pide ya lo que el servidor no tenía, porque nadie más lo sigue. */
+  async choose(ids) {
+    if (navigator.cookieEnabled === false) throw new Error('tu lista se guarda en una cookie y este navegador las tiene bloqueadas');
+    const { missing } = await this.call('followed', 'PUT', { ids });
+    // Los partes son pequeños y se piden todos; el que comparten dos estaciones, una sola vez
+    const bulletins = new Map(missing.filter((id) => resortById(id).bulletin).map((id) => [resortById(id).bulletin.url, id]));
+    // La lista ya está guardada: si algo de esto falla, lo dirá la propia estación al cargarse
+    await Promise.allSettled([
+      ...missing.slice(0, BURST).map((id) => this.refresh(id, ['history', 'forecast'])),
+      ...[...bulletins.values()].map((id) => this.refresh(id, ['bulletin']))]);
   },
-  unfollow(id) { return this.call(`followed/${id}`, 'DELETE'); },
   refresh(id, kinds = ['history', 'forecast', ...(resortById(id)?.bulletin ? ['bulletin'] : [])]) {
     return Promise.all(kinds.map((kind) => this.call(`followed/${id}/refresh`, 'POST', { kind })));
   },
@@ -83,7 +82,7 @@ export const remote = {
   unobserve(id, date) { return this.call(`followed/${id}/observations/${date}`, 'DELETE'); },
 };
 
-const demoList = [{ id: 'san-isidro', observations: [], bulletins: demoBulletins() }];
+let demoList = [{ id: 'san-isidro', observations: [], bulletins: demoBulletins() }];
 const demoItem = (id) => demoList.find((f) => f.id === id);
 export const demo = {
   demo: true,
@@ -96,8 +95,7 @@ export const demo = {
   async compare(f) {
     return [0, 1, 2, 3, 4].map((n) => ({ fetchedAt: new Date(Date.now() - n * 864e5).toISOString(), report: report(f.resort, demoWeather(f.resort, n), f, true) }));
   },
-  async follow(ids) { ids.forEach((id) => demoList.push({ id, observations: [], bulletins: resortById(id).bulletin ? demoBulletins() : [] })); },
-  async unfollow(id) { demoList.splice(demoList.findIndex((f) => f.id === id), 1); },
+  async choose(ids) { demoList = ids.map((id) => demoItem(id) ?? { id, observations: [], bulletins: resortById(id).bulletin ? demoBulletins() : [] }); },
   async refresh() {},
   async observe(id, o) { const f = demoItem(id); f.observations = [o, ...f.observations.filter((x) => x.date !== o.date)]; },
   async unobserve(id, date) { const f = demoItem(id); f.observations = f.observations.filter((x) => x.date !== date); },

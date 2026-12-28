@@ -6,6 +6,7 @@ const VARS = {
   wind: 'wind_speed_10m', gust: 'wind_gusts_10m', cloud: 'cloud_cover', low: 'cloud_cover_low',
 };
 export const FORECAST_DAYS = 15;
+export const PAUSE = 3600e3; // antes de una hora no hay nada nuevo que descargar
 const PAST_DAYS = 92; // máximo de la API: reconstruye el manto de la temporada
 const ENDPOINT = 'https://api.open-meteo.com/v1/forecast';
 

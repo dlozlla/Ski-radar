@@ -14,7 +14,7 @@
 ```
 
 ### Archivos estáticos (`public/`)
-La página en sí. Cloudflare la sirve desde el centro de datos más cercano, sin ejecutar código. El archivo `_headers` añade cabeceras de seguridad: entre ellas, la página solo puede conectarse a tu Worker y a Open-Meteo.
+La página en sí. Cloudflare la sirve desde el centro de datos más cercano, sin ejecutar código. El archivo `_headers` añade cabeceras de seguridad: entre ellas, la página solo puede conectarse a tu Worker y a Open-Meteo. También pide a los buscadores que no la muestren.
 
 ### Worker (`src/worker.js`)
 Un programa que no vive en un servidor fijo: Cloudflare lo arranca cuando hace falta y lo para después. Tiene dos entradas:
@@ -28,12 +28,19 @@ El plan gratuito da **10 ms de CPU por ejecución**. Esperar a la red no cuenta,
 El reloj. Está en `wrangler.jsonc`: `* * * * *` significa «cada minuto». Cada vez se hace como mucho **una** descarga, la más atrasada (`src/jobs.js`). La previsión de cada estación se renueva cada 6 horas y el historial de nieve cada 24: son 5 descargas al día por estación. El parte se lee cuando su fuente trae novedades: tres veces al día en LiftRadar, que pide no consultar cada archivo más de una vez por hora, y cada hora, de 7 a 21 h, en San Isidro. Si añades muchas a la vez, las cinco primeras se descargan al momento y el resto hace cola, a unos 2 minutos cada una.
 
 ### D1 (`src/db.js`)
-SQLite gestionado por Cloudflare. Guarda las estaciones que sigues, las capturas de los últimos 8 días (todas las recientes y una diaria de las anteriores) y los partes, tanto los leídos (el último de cada día) como los que apuntas. El Worker la recibe como `env.DB`: esa conexión se llama *binding* y evita tener direcciones o claves en el código.
+SQLite gestionado por Cloudflare. Guarda qué estaciones hay que descargar, las capturas de los últimos 8 días (todas las recientes y una diaria de las anteriores) y los partes, tanto los leídos (el último de cada día) como los apuntados a mano, que valen para todos. El Worker la recibe como `env.DB`: esa conexión se llama *binding* y evita tener direcciones o claves en el código.
 
 Las tablas se crean solas en el primer uso. En proyectos mayores se usan *migraciones*, archivos SQL numerados.
 
-### Secreto `APP_PASSWORD` (`src/auth.js`)
-Tu contraseña de acceso. Se guarda cifrada en Cloudflare, nunca en GitHub. Si falta, la app no deja entrar a nadie.
+### La lista de cada dispositivo (`src/list.js`)
+Va en una *cookie*: un dato pequeño que el Worker le da al navegador y que este le devuelve en cada petición. El Worker lee ahí qué estaciones sigue ese dispositivo y responde con sus datos, pero no guarda la lista ni sabe de quién es. Por eso no hacen falta cuentas.
+
+La pone el Worker, y no la propia página, porque [Safari borra lo que guarda una página](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/) si pasan 7 días sin usarla. La cookie dura 400 días, el máximo, y se alarga sola al usar la app.
+
+### Qué puede hacer quien encuentre la dirección
+Ver la app, elegir sus estaciones y apuntar o quitar partes a mano. No puede ver ni cambiar las listas de los demás.
+
+Tampoco puede gastar el cupo de las fuentes pulsando «Actualizar»: si la última descarga es reciente, el Worker no la repite (`justTried`, en `src/jobs.js`).
 
 ### Wrangler y Workers Builds
 Wrangler es la herramienta de línea de comandos de Cloudflare, y `wrangler.jsonc` describe todo lo anterior. Workers Builds la ejecuta por ti cada vez que cambia el código en GitHub:
@@ -41,7 +48,7 @@ Wrangler es la herramienta de línea de comandos de Cloudflare, y `wrangler.json
 - En la rama de producción publica la app (`npx wrangler deploy`).
 - En las demás crea una [versión previa](https://developers.cloudflare.com/workers/previews/) (`npx wrangler preview`), una copia aparte que no toca la app publicada. De ahí sale la comprobación «Workers Builds» de cada PR: en verde, el código compila y Cloudflare lo acepta.
 
-Las versiones previas no heredan la configuración de la app. Aquí van vacías a propósito (`"previews": {}`): sin base de datos, sin contraseña y sin dirección pública. Sirven para comprobar, no para abrirlas.
+Las versiones previas no heredan la configuración de la app. Aquí van vacías a propósito (`"previews": {}`): sin base de datos y sin dirección pública. Sirven para comprobar, no para abrirlas.
 
 ## Primer despliegue, solo con el navegador
 
@@ -54,14 +61,10 @@ Los nombres del panel pueden variar un poco.
    - Rama de producción: la que contenga este código.
    - Comando de compilación: vacío.
    - Comando de despliegue: `npx wrangler deploy`.
-4. Despliega. El primer intento falla con «required secrets have not been set»: es lo esperado, falta la contraseña.
-5. En el Worker, abre **Settings → Variables and Secrets → Add**. Tipo **Secret**, nombre `APP_PASSWORD` y una contraseña larga, de 16 caracteres o más, que no uses en otro sitio. Pulsa **Deploy** y, en **Deployments**, repite el despliegue fallido. Así se crean el Worker, la base de datos y la tarea programada.
-   - No lo pongas en **Settings → Build → Variables and secrets**: esas solo existen durante la compilación y la app no las ve.
-   - Si el panel aún no te deja añadir secretos, quita la línea `"secrets"` de `wrangler.jsonc`, despliega, añade el secreto y vuelve a ponerla.
-6. Abre la dirección `https://ski-radar.<tu-subdominio>.workers.dev` y entra.
-7. San Isidro tendrá sus primeras descargas en unos minutos. Con **Actualizar** las pides al momento.
+4. Despliega. Así se crean el Worker, la base de datos y la tarea programada.
+5. Abre la dirección `https://ski-radar.<tu-subdominio>.workers.dev` y elige tus estaciones. Sus datos se descargan en ese momento; si eliges más de cinco que nadie seguía, el resto llega en unos minutos.
 
-En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**.
+En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**. Ese icono tiene su propia lista, aparte de la de Safari.
 
 ## Para curiosear
 
@@ -73,7 +76,7 @@ En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**.
 
 | Síntoma | Qué mirar |
 |---|---|
-| «Falta configurar el secreto APP_PASSWORD» o «required secrets have not been set» | Paso 5: que esté en Variables and Secrets y no en Build, y que hayas pulsado Deploy |
+| Ha desaparecido tu lista de estaciones | Se pierde si borras los datos del navegador o si navegas en privado. Vuelve a elegirlas: sus datos siguen en el servidor |
 | «La última lectura automática falló» en la pestaña Parte | La fuente del parte no responde o ha cambiado. En el segundo caso hay que ajustar `src/bulletins.js`. Mientras, puedes apuntar el parte a mano |
 | La comprobación «Workers Builds» de una PR sale en rojo | Esa rama no compila o Cloudflare no la acepta; el motivo está al final del registro. La app publicada sigue igual |
 | «Open-Meteo respondió 429» | Cupo agotado. La página pide los datos por su cuenta y el Worker lo reintenta cada hora |
@@ -82,7 +85,7 @@ En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**.
 
 ## Límites gratuitos: cuántas estaciones caben
 
-Solo cuentan las estaciones **distintas que alguien sigue**, no las del catálogo. Consultado en diciembre de 2026:
+Solo cuentan las estaciones **distintas que alguien ha elegido alguna vez**, no las del catálogo. Se siguen descargando aunque ya nadie las tenga en su lista. Consultado en diciembre de 2026:
 
 | Límite | Gasto por estación | Caben |
 |---|---|---|

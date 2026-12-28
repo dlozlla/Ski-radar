@@ -1,11 +1,11 @@
 // Coordenadas y cotas aproximadas. Para añadir una estación basta con otra línea.
-// Solo se descargan datos de las que alguien sigue: el catálogo puede crecer sin coste.
+// Solo se descargan datos de las que alguien ha elegido: el catálogo puede crecer sin coste.
 // El parte se lee de LiftRadar (`liftradar` es su archivo allí y `joint`, qué estaciones comparten parte)
 // o de la fuente que diga `bulletin`. Los lectores están en src/bulletins.js.
 const CATALOG = {
   'Cordillera Cantábrica y Galicia': [
     // LiftRadar también tiene San Isidro ('es/san-isidro'), pero sin espesor ni tipo de nieve
-    { id: 'san-isidro', name: 'San Isidro', region: 'León', lat: 43.06, lon: -5.38, base: 1500, top: 2100, bulletin: { name: 'San-Isidro.NET', url: 'https://www.san-isidro.net/actual/estado' } },
+    { id: 'san-isidro', name: 'San Isidro', region: 'León', lat: 43.06, lon: -5.38, base: 1500, top: 2100, bulletin: { name: 'San-Isidro.NET', url: 'https://www.san-isidro.net/actual/estado', pause: 600e3 } },
     { id: 'fuentes-de-invierno', name: 'Fuentes de Invierno', region: 'Asturias', lat: 43.06, lon: -5.40, base: 1500, top: 1950, liftradar: 'es/fuentes-de-invierno' },
     { id: 'valgrande-pajares', name: 'Valgrande-Pajares', region: 'Asturias', lat: 42.98, lon: -5.77, base: 1350, top: 1830, liftradar: 'es/valgrande-pajares' },
     { id: 'leitariegos', name: 'Leitariegos', region: 'León', lat: 42.99, lon: -6.42, base: 1510, top: 1830, liftradar: 'es/leitariegos' },
@@ -72,8 +72,8 @@ export const AREAS = Object.keys(CATALOG);
 export const resortById = (id) => RESORTS.find((r) => r.id === id);
 /** Estaciones que comparten parte con esta, ella incluida. */
 export const sharing = (resort) => RESORTS.filter((r) => r.bulletin?.url === resort.bulletin.url);
-/** Si aún es pronto para volver a leer el parte, porque la fuente pide una pausa. */
-export const tooSoon = ({ bulletin }, last, now = Date.now()) => last != null && now - Date.parse(last) < (bulletin.pause ?? 0);
+/** Si aún es pronto para volver a leer el parte: cada fuente tiene su pausa. */
+export const tooSoon = ({ bulletin }, last, now = Date.now()) => last != null && now - Date.parse(last) < bulletin.pause;
 /** Fecha de hoy (AAAA-MM-DD) en las estaciones: todas comparten la hora de Madrid. */
 export const todayLocal = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(now);
 /** Hora local (HH:MM) en las estaciones. */

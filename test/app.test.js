@@ -5,13 +5,12 @@ import { nextJob } from '../src/jobs.js';
 import { parseHourly } from '../public/lib/openmeteo.js';
 import { RESORTS, resortById, sharing, todayLocal } from '../public/lib/resorts.js';
 import worker from '../src/worker.js';
-import { remote, LoginNeeded } from '../public/source.js';
+import { remote } from '../public/source.js';
 import { agreement } from '../public/lib/report.js';
 import { readSanIsidro, readLiftRadar, snowType } from '../src/bulletins.js';
 import { stubBody } from './helpers/openmeteo-stub.js';
 import { fakeD1 } from './helpers/d1.js';
 
-const PASSWORD = 'una-contraseña-de-prueba';
 const FIXTURE = readFileSync(new URL('fixtures/san-isidro.html', import.meta.url), 'utf8');
 /** La página del parte con algunos textos cambiados; por defecto, con fecha de hoy. */
 const page = (changes = { '27/12/2026': todayLocal().split('-').reverse().join('/') }) => Object.entries(changes).reduce((html, [from, to]) => {
@@ -23,11 +22,12 @@ const day = (n) => new Date(Date.parse(`${todayLocal()}T12:00Z`) + n * 864e5).to
 const LIFT = JSON.parse(readFileSync(new URL('fixtures/liftradar.json', import.meta.url), 'utf8'));
 /** Un archivo de LiftRadar con las fechas movidas para que la lectura sea de hoy. */
 const lift = (path) => JSON.parse(JSON.stringify(LIFT[path]).replace(/2026-\d\d-\d\d/g, (d) => day((Date.parse(d) - Date.parse('2026-12-27')) / 864e5)));
-let env; let cookie; let upstream; let direct; let asked;
+let env; let upstream; let direct; let asked;
+let jars; let device; // las cookies de cada dispositivo, y cuál se está usando
 
 beforeEach(() => {
-  env = { DB: fakeD1(), APP_PASSWORD: PASSWORD };
-  cookie = ''; direct = 0; asked = [];
+  env = { DB: fakeD1() };
+  jars = {}; device = 'movil'; direct = 0; asked = [];
   const ok = (url) => {
     if (url.includes('open-meteo')) return new Response(stubBody(url));
     const path = url.match(/^https:\/\/liftradar\.eu\/(.+)\.json$/)?.[1];
@@ -44,38 +44,136 @@ beforeEach(() => {
     }
     inWorker++;
     try {
+      const jar = jars[device] ?? {}; const cookie = Object.entries(jar).map((c) => c.join('=')).join('; ');
       const res = await worker.fetch(new Request(`https://x${url}`, { ...options, headers: { ...options.headers, cookie } }), env);
-      const set = res.headers.get('set-cookie');
-      if (set) cookie = set.split(';')[0];
+      for (const c of res.headers.getSetCookie()) jars[device] = Object.assign(jar, Object.fromEntries([c.split(';')[0].split('=')]));
       return res;
     } finally { inWorker--; }
   };
 });
 const limit429 = () => new Response('{"reason":"Daily API request limit exceeded"}', { status: 429 });
 
-test('sin sesión no se ve nada, y la contraseña errónea no entra', async () => {
-  await assert.rejects(remote.load(), LoginNeeded);
-  await assert.rejects(remote.login('otra'), /incorrecta/);
-  cookie = 'ski_session=falso';
-  await assert.rejects(remote.load(), LoginNeeded);
-  await remote.login(PASSWORD);
-  assert.equal((await remote.load())[0].id, 'san-isidro');
-  await remote.logout();
-  await assert.rejects(remote.load(), LoginNeeded);
+const SAN = ['san-isidro'];
+const ids = async () => (await remote.load()).map((f) => f.id);
+/** Hace algo desde otro dispositivo. */
+const from = async (name, fn) => { const own = device; device = name; try { return await fn(); } finally { device = own; } };
+/** Como si las últimas descargas se hubieran hecho `min` minutos antes. */
+const wait = (min) => {
+  const back = (...cols) => cols.map((c) => `${c} = strftime('%Y-%m-%dT%H:%M:%fZ', ${c}, '-${min} minutes')`).join();
+  env.DB.raw.exec(`UPDATE followed SET ${back('history_at', 'history_tried_at', 'forecast_at', 'forecast_tried_at')}; UPDATE bulletin_checks SET ${back('bulletin_at', 'bulletin_tried_at')}`);
+};
+
+test('cada dispositivo tiene su lista: cambiarla no toca la de los demás', async () => {
+  assert.deepEqual(await ids(), []); // quien llega empieza de cero
+  assert.deepEqual(jars, {}); // y no se le guarda nada hasta que elige
+  await remote.choose(['formigal', 'san-isidro']);
+  await from('hermano', async () => {
+    assert.deepEqual(await ids(), []);
+    await remote.choose(['astun', 'san-isidro']);
+  });
+  assert.deepEqual(await ids(), ['formigal', 'san-isidro']); // en su orden
+  await remote.choose(['formigal']);
+  assert.deepEqual(await from('hermano', ids), ['astun', 'san-isidro']);
+  await remote.choose([]);
+  assert.deepEqual(await ids(), []);
+  assert.deepEqual(await from('hermano', ids), ['astun', 'san-isidro']);
+  await assert.rejects(remote.choose(['nope']), /desconocida/);
+  await assert.rejects(remote.refresh('cerler'), /Nadie sigue/);
 });
 
-test('sin contraseña configurada la app se cierra, no se abre', async () => {
-  delete env.APP_PASSWORD;
-  await assert.rejects(remote.load(), /APP_PASSWORD/);
+test('lo que alguien apunta a mano, o quita, vale para todos', async () => {
+  await remote.choose(SAN);
+  await from('hermano', () => remote.choose(SAN));
+  await remote.observe('san-isidro', { date: todayLocal(), min: 100, max: 200, type: 'polvo' });
+  const his = async () => (await from('hermano', () => remote.load()))[0];
+  let f = await his();
+  assert.deepEqual(f.observations, [{ date: todayLocal(), min: 100, max: 200, type: 'polvo' }]);
+  assert.equal(f.report.models.best_match.media[0].depth, 150);
+  await from('hermano', () => remote.unobserve('san-isidro', todayLocal()));
+  [f] = await remote.load();
+  assert.deepEqual([f.observations.length, f.report.models.best_match.cima[0].depth], [0, 50]);
 });
 
-test('la cookie de sesión está protegida', async () => {
-  const res = await worker.fetch(new Request('https://x/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) }), env);
-  assert.match(res.headers.get('set-cookie'), /HttpOnly; SameSite=Strict; .*Secure/);
+test('lo que ya sigue alguien no se vuelve a descargar para los demás', async () => {
+  let n = 0; const { worker: ok } = upstream;
+  upstream.worker = (url) => { n++; return ok(url); };
+  await remote.choose(SAN);
+  assert.equal(n, 3); // historial, previsión y parte
+  assert.deepEqual(await remote.call('followed', 'PUT', { ids: ['cerler', 'san-isidro', 'astun'] }), { missing: ['cerler', 'astun'] });
+  await from('hermano', async () => {
+    await remote.choose(SAN);
+    const [f] = await remote.load();
+    assert.deepEqual([f.live, f.bulletins.length, f.report != null], [false, 1, true]);
+  });
+  assert.deepEqual([n, direct], [3, 0]);
+});
+
+test('quien ya entraba con contraseña hereda la lista que había; los demás, no', async () => {
+  // La base de datos como la deja la versión anterior
+  env.DB.raw.exec(`CREATE TABLE followed (resort TEXT PRIMARY KEY, since TEXT NOT NULL, forecast_at TEXT, forecast_tried_at TEXT, forecast_error TEXT, history_at TEXT, history_tried_at TEXT, history_error TEXT);
+    CREATE TABLE meta (key TEXT PRIMARY KEY); INSERT INTO meta VALUES ('seeded');
+    INSERT INTO followed (resort, since) VALUES ('cerler', '2026-12-28T00:00:00.000Z'), ('astun', '2026-12-28T00:00:00.000Z'), ('san-isidro', '2026-12-27T00:00:00.000Z')`);
+  const old = ['san-isidro', 'cerler', 'astun'];
+  await from('hermano', async () => { assert.deepEqual(await ids(), []); await remote.choose(['formigal']); });
+  jars.movil = { ski_session: 'abc' }; jars.portatil = { ski_session: 'abc' };
+  assert.deepEqual(await ids(), old);
+  await remote.choose(SAN);
+  assert.deepEqual(await ids(), SAN);
+  assert.deepEqual(await from('portatil', ids), old); // la suya sigue igual, aunque entre más tarde
+});
+
+test('la cookie de la lista: protegida, dura 400 días y solo se renueva de mes en mes', async () => {
+  const put = async (url) => (await worker.fetch(new Request(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ['astun', 'cerler', 'astun'] }) }), env)).headers.get('set-cookie');
+  const now = Math.floor(Date.now() / 864e5);
+  assert.equal(await put('https://x/api/followed'), `resorts=${now}.astun.cerler; Path=/api/; HttpOnly; SameSite=Strict; Max-Age=34560000; Secure`);
+  assert.doesNotMatch(await put('http://localhost/api/followed'), /Secure/);
+  for (const [age, expected] of [[30, now - 30], [31, now]]) {
+    jars.movil = { resorts: `${now - age}.astun.ya-no-existe` };
+    assert.deepEqual(await ids(), ['astun']);
+    assert.equal(parseInt(jars.movil.resorts), expected, `${age} días`);
+  }
+  Object.defineProperty(navigator, 'cookieEnabled', { value: false, configurable: true });
+  await assert.rejects(remote.choose(SAN), /bloqueadas/);
+  delete navigator.cookieEnabled;
+});
+
+test('si al elegir se corta la conexión a medias, la lista queda guardada y se enseña', async () => {
+  const { fetch } = globalThis;
+  globalThis.fetch = (url, options) => (url.endsWith('/refresh') ? Promise.reject(new TypeError('Failed to fetch')) : fetch(url, options));
+  await remote.choose(SAN);
+  const [f] = await remote.load();
+  assert.deepEqual([f.id, f.live, f.report != null], ['san-isidro', true, true]);
+});
+
+test('si se pierde la base de datos, las listas siguen y se vuelven a descargar', async () => {
+  await remote.choose(SAN);
+  env.DB = fakeD1();
+  const [f] = await remote.load();
+  assert.deepEqual([f.id, f.live, f.report != null], ['san-isidro', true, true]); // de momento, desde el navegador
+  assert.deepEqual(env.DB.raw.prepare('SELECT resort FROM followed').all().map((r) => r.resort), SAN);
+});
+
+test('pedir una descarga a mano no la repite si es reciente o acaba de fallar', async () => {
+  let n = 0; const { worker: ok } = upstream;
+  const count = async (min, kind) => { wait(min); n = 0; const { error } = await remote.call('followed/san-isidro/refresh', 'POST', { kind }); return [n, error]; };
+  const answer = (fn) => { upstream.worker = (url) => { n++; return fn(url); }; };
+  await remote.choose(SAN);
+  answer(ok);
+  assert.deepEqual(await count(59, 'forecast'), [0, null]);
+  assert.deepEqual(await count(1, 'forecast'), [1, null]);
+  assert.deepEqual(await count(0, 'history'), [1, null]);
+  assert.deepEqual(await count(0, 'bulletin'), [1, null]); // el parte de San Isidro, cada 10 minutos
+  assert.deepEqual(await count(9, 'bulletin'), [0, null]);
+  assert.deepEqual(await count(1, 'bulletin'), [1, null]);
+  wait(60); answer(limit429);
+  const failed = 'Open-Meteo respondió 429: Daily API request limit exceeded';
+  assert.deepEqual(await count(0, 'forecast'), [1, failed]);
+  assert.deepEqual(await count(9, 'forecast'), [0, failed]); // no se insiste, y se dice por qué
+  assert.deepEqual(await count(1, 'forecast'), [1, failed]);
 });
 
 test('la tarea programada descarga primero el historial y luego la previsión', async () => {
-  await remote.login(PASSWORD);
+  await remote.call('followed', 'PUT', { ids: SAN });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => upstream.worker(url);
   await worker.scheduled({}, env); await worker.scheduled({}, env); await worker.scheduled({}, env);
@@ -92,8 +190,7 @@ test('la tarea programada descarga primero el historial y luego la previsión', 
 });
 
 test('el parte se lee solo, se enseña y corrige el espesor y el estado', async () => {
-  await remote.login(PASSWORD);
-  await remote.refresh('san-isidro');
+  await remote.choose(SAN);
   let [f] = await remote.load();
   const [b] = f.bulletins;
   assert.deepEqual([b.date, b.open, b.km, b.runs, b.runsTotal, b.lifts, b.liftsTotal, b.min, b.max, b.type, b.quality], [todayLocal(), true, 10.1, 10, 35, 7, 15, 15, 50, 'humeda', 'Húmeda']);
@@ -107,24 +204,22 @@ test('el parte se lee solo, se enseña y corrige el espesor y el estado', async 
 });
 
 test('si la página del parte falla o cambia, se avisa y se conserva el último', async () => {
-  await remote.login(PASSWORD);
-  await remote.refresh('san-isidro');
+  await remote.choose(SAN);
   for (const [answer, message] of [[() => new Response('<p>Rediseño</p>'), /ha cambiado/], [() => new Response('', { status: 503 }), /respondió 503/]]) {
-    upstream.worker = answer;
+    upstream.worker = answer; wait(11);
     assert.match((await remote.call('followed/san-isidro/refresh', 'POST', { kind: 'bulletin' })).error, message);
     const [f] = await remote.load();
     assert.match(f.bulletinError, message);
     assert.equal(f.bulletins[0].max, 50);
     assert.equal(f.error, null); // no se confunde con un fallo de la previsión
   }
-  await remote.follow(['port-del-comte']);
+  await remote.choose(['port-del-comte']);
   await assert.rejects(remote.call('followed/port-del-comte/refresh', 'POST', { kind: 'bulletin' }), /no tiene parte/);
 });
 
 test('LiftRadar: el espesor corrige desde el día en que cambió, no desde el de la lectura', async () => {
-  await remote.login(PASSWORD);
-  await remote.follow(['plan-de-corones']);
-  const f = (await remote.load()).find((x) => x.id === 'plan-de-corones');
+  await remote.choose(['plan-de-corones']);
+  const [f] = await remote.load();
   const [b] = f.bulletins;
   assert.deepEqual([b.date, b.time, b.read, b.min, b.max, b.depthDate], [todayLocal(), '13:41', true, 15, 60, day(-6)]);
   assert.deepEqual(Object.keys(f.report.checks), [day(-6)]);
@@ -134,32 +229,27 @@ test('LiftRadar: el espesor corrige desde el día en que cambió, no desde el de
 });
 
 test('LiftRadar: un parte conjunto se lee una vez para las dos estaciones, y no se repite antes de una hora', async () => {
-  await remote.login(PASSWORD);
-  await remote.follow(['formigal', 'panticosa']);
+  await remote.choose(['formigal', 'panticosa']);
   await remote.refresh('panticosa', ['bulletin']);
   assert.deepEqual(asked, ['json/es/formigal-panticosa']);
-  const list = await remote.load();
-  for (const id of ['formigal', 'panticosa']) {
-    const f = list.find((x) => x.id === id);
-    assert.deepEqual([f.bulletins.length, f.bulletins[0].type, f.report.models.best_match.cima[0].depth], [1, 'humeda', 130], id);
-  }
-  env.DB.raw.exec(`UPDATE bulletin_checks SET bulletin_at = '${new Date(Date.now() - 3601e3).toISOString()}'`);
+  for (const f of await remote.load()) assert.deepEqual([f.bulletins.length, f.bulletins[0].type, f.report.models.best_match.cima[0].depth], [1, 'humeda', 130], f.id);
+  wait(59);
+  await remote.refresh('panticosa', ['bulletin']);
+  assert.equal(asked.length, 1);
+  wait(1);
   await remote.refresh('panticosa', ['bulletin']);
   assert.equal(asked.length, 2);
 });
 
 test('LiftRadar: se distingue entre no haber parte y no poder leerlo', async () => {
-  await remote.login(PASSWORD);
-  const followed = async () => (await remote.load()).find((x) => x.id === 'baqueira-beret');
   upstream.worker = (url) => (url.includes('open-meteo') ? new Response(stubBody(url)) : Response.json({ ...lift('json/es/baqueira-beret'), status: 'no_report' }));
-  await remote.follow(['baqueira-beret']);
-  let f = await followed();
+  await remote.choose(['baqueira-beret']);
+  let [f] = await remote.load();
   assert.deepEqual([f.bulletins.length, f.bulletinError, f.bulletinAt != null], [0, null, true]);
-  env.DB.raw.exec('DELETE FROM bulletin_checks');
   for (const [answer, message] of [[() => new Response('<html>', { status: 404 }), /LiftRadar respondió 404/], [() => new Response('<html>'), /datos inesperados/], [() => Response.json({ status: 'open' }), /han cambiado/]]) {
-    upstream.worker = answer;
+    upstream.worker = answer; wait(60);
     await remote.refresh('baqueira-beret', ['bulletin']);
-    f = await followed();
+    [f] = await remote.load();
     assert.match(f.bulletinError, message);
   }
 });
@@ -167,8 +257,7 @@ test('LiftRadar: se distingue entre no haber parte y no poder leerlo', async () 
 test('un parte más nuevo que la previsión guardada cuenta, pero no al mirar lo que se decía antes', async () => {
   const tomorrow = new Date(Date.parse(`${todayLocal()}T12:00Z`) + 864e5).toISOString().slice(0, 10);
   upstream.worker = (url) => new Response(url.includes('open-meteo') ? stubBody(url) : page({ '27/12/2026': tomorrow.split('-').reverse().join('/') }));
-  await remote.login(PASSWORD);
-  await remote.refresh('san-isidro');
+  await remote.choose(SAN);
   const [f] = await remote.load();
   assert.ok(f.report.checks[tomorrow].cima > 60);
   assert.ok(f.report.models.best_match.cima[1].depth <= 52); // 50 y lo que nieva esa hora
@@ -235,20 +324,9 @@ test('los estados de la nieve se traducen, y los desconocidos no se adivinan', (
   assert.equal(snowType(null), null);
 });
 
-test('seguir y dejar de seguir', async () => {
-  await remote.login(PASSWORD);
-  await remote.follow(['formigal']);
-  assert.deepEqual((await remote.load()).map((f) => f.id), ['san-isidro', 'formigal']);
-  await remote.unfollow('formigal');
-  assert.equal((await remote.load()).length, 1);
-  await assert.rejects(remote.follow(['nope']), /desconocida/);
-  await assert.rejects(remote.refresh('formigal'), /No sigues/);
-});
-
 test('si el servidor se queda sin cupo, el navegador pide los datos', async () => {
   upstream.worker = limit429;
-  await remote.login(PASSWORD);
-  await remote.refresh('san-isidro');
+  await remote.choose(SAN);
   const [f] = await remote.load();
   assert.match(f.error, /429.*limit exceeded/);
   assert.equal(f.live, true);
@@ -258,22 +336,22 @@ test('si el servidor se queda sin cupo, el navegador pide los datos', async () =
 
 test('si fallan los dos se explica y la estación sigue ahí', async () => {
   upstream.worker = limit429; upstream.browser = limit429;
-  await remote.login(PASSWORD);
+  await remote.choose(SAN);
   const [f] = await remote.load();
   assert.equal(f.report, null);
   assert.match(f.error, /limit exceeded/);
 });
 
 test('un parte real corrige el espesor; se valida la entrada', async () => {
-  await remote.login(PASSWORD);
-  await remote.refresh('san-isidro');
+  await remote.choose(SAN);
   const date = todayLocal();
   await remote.observe('san-isidro', { date, min: 100, max: 200 });
   const m = (await remote.load())[0].report.models.ecmwf_ifs025;
   assert.deepEqual([m.base[0].depth, m.media[0].depth, m.cima[0].depth], [100, 150, 200]);
   await remote.unobserve('san-isidro', date);
   assert.equal((await remote.load())[0].observations.length, 0);
-  await assert.rejects(remote.observe('san-isidro', { date: '2099-01-01', min: 1, max: 2 }), /fecha/);
+  for (const bad of ['2099-01-01', day(-92), '2027-02-31x', 'ayer']) await assert.rejects(remote.observe('san-isidro', { date: bad, min: 1, max: 2 }), /fecha/, bad);
+  await remote.observe('san-isidro', { date: day(-89), min: 1, max: 2 });
   await assert.rejects(remote.observe('san-isidro', { date, min: 9, max: 2 }), /espesores/);
   await assert.rejects(remote.observe('san-isidro', { date }), /Indica/);
   await assert.rejects(remote.observe('san-isidro', { date, type: 'insuficiente' }), /desconocido/);
@@ -303,7 +381,8 @@ test('nextJob: el parte se lee a las horas en que cada fuente trae novedades', (
     return nextJob([{ resort, history_at: recent, history_tried_at: recent, forecast_at: recent, forecast_tried_at: recent, bulletin_at: read, bulletin_tried_at: read }], at(now).getTime())?.kind === 'bulletin';
   };
   for (const [resort, last, now, expected, zone] of [
-    ['san-isidro', '10T12:59', '10T13:00', true], ['san-isidro', '10T13:01', '10T13:59', false],
+    ['san-isidro', '10T12:50', '10T13:00', true], ['san-isidro', '10T13:01', '10T13:59', false],
+    ['san-isidro', '10T12:59', '10T13:00', false], ['san-isidro', '10T12:59', '10T13:09', true], // si alguien lo acaba de pedir a mano
     ['san-isidro', '10T21:02', '11T06:59', false], ['san-isidro', '10T21:02', '11T07:00', true],
     ['cerler', '10T09:03', '10T09:59', false], ['cerler', '10T09:03', '10T10:03', true], ['cerler', '10T10:03', '10T13:59', false],
     ['cerler', '10T10:03', '10T14:00', true], ['cerler', '10T14:01', '11T08:59', false], ['cerler', '10T14:01', '11T09:00', true],
@@ -320,13 +399,14 @@ test('los modelos con menos alcance se recortan donde acaban sus datos', () => {
   assert.equal(hs[0].gust, null);
 });
 
-test('al seguir muchas estaciones solo se piden cinco de golpe; el reloj trae el resto', async () => {
-  await remote.login(PASSWORD);
-  await remote.follow(RESORTS.map((r) => r.id));
+test('al elegir muchas estaciones se piden cinco previsiones de golpe y todos los partes; el reloj trae el resto', async () => {
+  await remote.choose(RESORTS.map((r) => r.id));
   const list = await remote.load();
   assert.equal(list.length, RESORTS.length);
   assert.equal(list.filter((f) => f.report).length, 10); // 5 del servidor y 5 del navegador
   assert.equal(list.filter((f) => f.pending).length, RESORTS.length - 10);
+  assert.deepEqual(list.filter((f) => !f.bulletinAt && !f.bulletinError).map((f) => f.id), ['port-del-comte']);
+  assert.equal(asked.filter((x) => x === 'json/es/formigal-panticosa').length, 1);
 });
 
 test('se conservan 36 h completas y luego una captura por día, sin tocar otras estaciones', async () => {
@@ -335,7 +415,7 @@ test('se conservan 36 h completas y luego una captura por día, sin tocar otras 
   const end = Date.parse('2027-01-20T12:00:00Z');
   await db.saveWeather('astun', 'forecast', new Date(end - 20 * 864e5).toISOString(), '[]');
   for (let h = 15 * 24; h >= 0; h -= 6) await db.saveWeather('san-isidro', 'forecast', new Date(end - h * 3600e3).toISOString(), '[]');
-  const all = await db.captures();
+  const all = env.DB.raw.prepare('SELECT resort, fetched_at FROM captures').all();
   const own = all.filter((c) => c.resort === 'san-isidro').map((c) => c.fetched_at);
   assert.equal(all.length - own.length, 1);
   assert.equal(own.filter((t) => t >= '2027-01-19T00:00').length, 7);
