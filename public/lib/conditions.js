@@ -126,7 +126,8 @@ function interpolate(x, pts) {
 
 /**
  * Nota de 0 a 100: 60 % nieve y 40 % tiempo, limitada por el espesor, el tipo de nieve y el viento que cierra remontes.
- * `why` es lo que más la baja, para poder explicarla: «Floja: mucho viento».
+ * Sirve para ordenar los días y no se enseña: se ve una cara (ver `levelOf`).
+ * `why` es lo que más la baja, para poder explicarla: «Día malo: mucho viento».
  */
 export function rate(c, piste) {
   const { quality, name } = SNOW_TYPES[piste];
@@ -150,6 +151,9 @@ export function rate(c, piste) {
     why: lost.reduce((a, b) => (b[1] > a[1] ? b : a))[0],
   };
 }
+
+/** Cómo es un día según su nota: 0 malo, 1 regular, 2 bueno. */
+export const levelOf = (score) => (score >= 65 ? 2 : score >= 45 ? 1 : 0);
 
 /** Resume cada jornada desde `from`. `records` debe incluir horas previas para mirar atrás. */
 export function summarizeDays(records, from) {

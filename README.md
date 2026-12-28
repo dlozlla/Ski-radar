@@ -31,7 +31,8 @@ Para cada estación, a tres altitudes (base, media y cima) y con cada modelo met
 - **Nieve en pista**, que se pisa cada noche: polvo, polvo dura, dura, primavera, húmeda, muy dura o hielo.
 - **Nieve fuera de pista**: añade venteada y costra.
 - **Nieve virgen**: nada, poca, probable o alta, según los centímetros recientes, el viento, el calor y la base.
-- Nieve nueva, espesor, tiempo, viento y una nota de 0 a 100.
+- Nieve nueva, espesor, tiempo y viento.
+- **Cómo será el día para esquiar**: una cara dice si es bueno, regular o malo, y una estrella señala el mejor. Por dentro es una nota de 0 a 100 que no se enseña: a partir de 65 es bueno y, por debajo de 45, malo.
 - **Noche previa, mañana y tarde** de cada uno de los próximos 6 días: tiempo, temperatura, sensación térmica, nieve, lluvia, cota de nieve y viento.
 
 Cada jornada va de cierre a cierre, de las 18 h de la víspera a las 18 h: lo que nieva por la noche cuenta para la mañana siguiente, que es cuando se esquía. El icono del tiempo, en cambio, es el de las horas de esquí (9 a 17 h). Por eso puede haber un día de sol con mucha nieve nueva: una luna avisa de que la mayor parte cae antes de abrir.
@@ -40,10 +41,10 @@ Se puede elegir entre Automático, ECMWF, GFS, ICON, GEM y Météo-France. La **
 
 La semana avisa cuando los modelos **no coinciden** en algo que cambia los planes. Tienen que ser al menos dos los que se aparten de lo que se ve, porque uno suelto se sale a menudo:
 
-- **La nota**, si se apartan 30 puntos o más: sale hueca y con borde discontinuo.
+- **El día**, si unos dan un día bueno y otros regular o malo, por ejemplo, y las notas se apartan 30 puntos o más: la cara sale hueca y con borde discontinuo.
 - **La nieve nueva**, si se apartan 10 cm o más y una de las dos cantidades no llega a un tercio de la otra: sale la horquilla, por ejemplo «0–31 cm», y la barra solo se rellena hasta lo que dan todos.
 
-Esos días la fiabilidad es baja. Si le pasa al mejor día de la semana, se dice arriba.
+Esos días la fiabilidad es baja. Si le pasa al mejor día de la semana, se dice arriba. Al pie de la semana, una línea explica qué significa el punteado.
 
 ## El parte de la estación
 
@@ -73,7 +74,7 @@ La app no rellena lo que un modelo no da, y baja el detalle según la antelació
 
 | Días | Qué se muestra | Modelos disponibles |
 |---|---|---|
-| 1 a 7 | Nota y detalle completo | Los que lleguen: Météo-France unos 4 días, ICON unos 7 |
+| 1 a 7 | Cara del día y detalle completo | Los que lleguen: Météo-France unos 4 días, ICON unos 7 |
 | 8 a 10 | Tendencia: horquilla entre modelos | ECMWF, GFS y GEM |
 | 11 a 15 | Muy incierto: horquilla, solo si se pide | ECMWF y GFS |
 
@@ -92,7 +93,7 @@ ECMWF da un valor cada 6 horas a partir del sexto día; Open-Meteo interpola las
 | `public/source.js` | De dónde salen los datos |
 | `public/lib/report.js` | Reúne modelos, altitudes y partes |
 | `public/lib/snow.js` | Simulación del manto hora a hora |
-| `public/lib/conditions.js` | Tipos de nieve, nieve virgen y nota. Aquí están los umbrales |
+| `public/lib/conditions.js` | Tipos de nieve, nieve virgen y nota del día. Aquí están los umbrales |
 | `public/lib/resorts.js` | Catálogo de estaciones |
 
 ## Limitaciones

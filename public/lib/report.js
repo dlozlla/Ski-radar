@@ -1,7 +1,7 @@
 import { MODELS, AUTO } from './models.js';
 import { bandsOf } from './openmeteo.js';
 import { createPack, clonePack, simulate } from './snow.js';
-import { summarizeDays } from './conditions.js';
+import { summarizeDays, levelOf } from './conditions.js';
 
 const WIND_FACTOR = { base: 1, media: 1.15, cima: 1.3 };
 const LOOKBACK_H = 168;
@@ -58,10 +58,10 @@ export function buildReport(resort, weather, observations = []) {
   return { today: weather.today, bands, models, checks, trail };
 }
 
-/** Cuánto tienen que apartarse dos modelos para que cambien los planes. Entre 15 y 30 cm de nieve, el plan es el mismo. */
+/** Cuánto tienen que apartarse dos modelos para que cambien los planes. Entre 15 y 30 cm de nieve, o entre dos notas de día bueno, el plan es el mismo. */
 const APART = {
   snow: (a, b) => Math.abs(a - b) >= 10 && Math.min(a, b) < Math.max(a, b) / 3,
-  score: (a, b) => Math.abs(a - b) >= 30,
+  score: (a, b) => Math.abs(a - b) >= 30 && levelOf(a) !== levelOf(b),
 };
 
 /**

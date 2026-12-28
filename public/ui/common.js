@@ -1,16 +1,25 @@
 // Piezas que usan varias vistas.
-import { SNOW_TYPES } from '../lib/conditions.js';
+import { SNOW_TYPES, levelOf } from '../lib/conditions.js';
 import { hasDepth } from '../lib/report.js';
 import { el, leadOf, num, span } from './dom.js';
-import { ui, levelClass } from './state.js';
-import { icon } from './icons.js';
+import { ui } from './state.js';
+import { icon, star, faceIcon } from './icons.js';
 
-/** Nota sobre su color. Hueca y con borde discontinuo si los modelos no coinciden en ella. */
-export const chip = (score, { split, best, ...props } = {}) => el('span', { class: ['chip', levelClass(score), split && 'split', best && 'top-day'].filter(Boolean).join(' '), ...props }, String(score));
-/** Lo que está en duda un día: «0–31 cm de nieve y nota 28–97». Vacío si los modelos coinciden. */
-export const doubt = ({ split, snow, score }) => [split.snow && `${span(snow, ' cm')} de nieve`, split.score && `nota\u00a0${span(score)}`].filter(Boolean).join(' y ');
-/** Leyenda de lo que se dibuja con borde discontinuo. */
-export const doubtKey = () => el('span', { class: 'key' }, el('i', { class: 'sample' }), 'Los modelos no coinciden: puede cambiar');
+export const dayWord = (score) => ['malo', 'regular', 'bueno'][levelOf(score)];
+/** «día bueno» o, con la nota más baja y la más alta que dan los modelos, «día de malo a bueno». */
+export const dayText = (low, high = low) => { const [a, b] = [dayWord(low), dayWord(high)]; return a === b ? `día ${a}` : `día de ${a} a ${b}`; };
+/** Cómo se presenta el mejor día. Si es malo, se dice. */
+export const bestLabel = ({ score }, { split }) => (levelOf(score) ? `Mejor día${split.score ? ', si se cumple' : ''}` : 'Semana floja. El día menos malo');
+/** Cara de un día según su nota. Hueca y con borde discontinuo si los modelos no coinciden; con estrella, el mejor. `label` es para donde no haya un texto al lado. */
+export const face = (score, { split, best, label } = {}) => el('span', { class: ['face', ['bad', 'fair', 'good'][levelOf(score)], split && 'split', best && 'best'].filter(Boolean).join(' '), role: label && 'img', 'aria-label': label },
+  faceIcon(levelOf(score)), best && star(16));
+/** Lo que está en duda un día: «0–31 cm de nieve y día de malo a bueno». Vacío si los modelos coinciden. */
+export const doubt = ({ split, snow, score }) => [split.snow && `${span(snow, ' cm')} de nieve`, split.score && dayText(...score)].filter(Boolean).join(' y ');
+/** Explica la línea punteada, en las caras y en las barras de nieve. */
+export const doubtKey = () => el('span', { class: 'key' }, el('svg', { viewBox: '0 0 32 32', width: 16, height: 16, class: 'sample', 'aria-hidden': 'true' }, el('circle', { cx: 16, cy: 16, r: 14 })), 'Línea punteada: hay incertidumbre');
+
+/** Nombre de la nieve de un día cuando no hay un título al lado que diga de qué se habla. */
+export const snowName = ({ piste }) => (piste === 'insuficiente' ? 'Nieve insuficiente' : SNOW_TYPES[piste].name);
 
 /** De un parte de antes de ayer no se puede decir si la estación está abierta. */
 export const isRecent = (b) => b != null && leadOf(b.date) > -2;
