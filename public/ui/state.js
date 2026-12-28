@@ -1,6 +1,6 @@
 // Estado de la interfaz y consultas sobre los datos cargados.
 import { MODELS, AUTO } from '../lib/models.js';
-import { TIERS, tierOf } from '../lib/report.js';
+import { TIERS, tierOf, agreement } from '../lib/report.js';
 import { todayLocal, timeLocal } from '../lib/resorts.js';
 import { leadOf } from './dom.js';
 
@@ -31,8 +31,8 @@ export const modelOf = (id = ui.model) => MODELS.find((m) => m.id === id);
 export const daysOf = (f, model = ui.model, band = ui.band) => (f?.report?.models[model]?.[band] ?? [])
   .filter((d) => leadOf(d.date) >= 0 && leadOf(d.date) < horizon());
 export const dayOf = (f, date, model, band) => daysOf(f, model, band).find((d) => d.date === date);
-/** En qué coinciden o discrepan los modelos sobre un día, a la altitud elegida. */
-export const agreementOf = (f, date) => f?.report?.consensus[ui.band].find((c) => c.date === date);
+/** Si los demás modelos apoyan lo que se ve un día, con el modelo y a la altitud elegidos. */
+export const agreementOf = (f, date) => agreement(f.report.models, ui.band, date, leadOf(date), ui.model);
 /** Días con detalle completo que da algún modelo. */
 export const firmDates = (f) => [...new Set(MODELS.flatMap((m) => daysOf(f, m.id).map((d) => d.date)))].filter((d) => tier(d) === 0).sort();
 

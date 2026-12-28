@@ -37,7 +37,7 @@ const observedFor = (band, observations) => Object.fromEntries(observations.map(
   type: o.type,
 }]));
 
-/** Calcula el informe completo: cada modelo × altitud × día, más el grado de acuerdo entre modelos. */
+/** Calcula el informe completo: cada modelo × altitud × día. */
 export function buildReport(resort, weather, observations = []) {
   const bands = bandsOf(resort);
   const models = {};
@@ -55,26 +55,29 @@ export function buildReport(resort, weather, observations = []) {
       (models[id] ??= {})[band.id] = summarizeDays([...past, ...future], weather.today);
     }
   });
-  const consensus = Object.fromEntries(bands.map((b) => [b.id, agreement(models, b.id)]));
-  return { today: weather.today, bands, models, consensus, checks, trail };
+  return { today: weather.today, bands, models, checks, trail };
 }
 
+/** Cuánto tienen que apartarse dos modelos para que cambien los planes. Entre 15 y 30 cm de nieve, el plan es el mismo. */
+const APART = {
+  snow: (a, b) => Math.abs(a - b) >= 10 && Math.min(a, b) < Math.max(a, b) / 3,
+  score: (a, b) => Math.abs(a - b) >= 30,
+};
+
 /**
- * Compara los modelos día a día: entre qué valores se mueven la nieve nueva y la nota, y en `split`, en cuál no coinciden.
- * Cuenta como desacuerdo lo que cambia los planes: 30 puntos de nota, o 10 cm de nieve si el modelo que menos da
- * no llega a un tercio del que más (entre 15 y 30 cm, el plan es el mismo).
+ * Compara el modelo que se está viendo (`shown`) con los demás, un día: entre qué valores se mueven la nieve nueva y la nota
+ * y, en `split`, cuál de las dos está en duda. Lo está si se apartan al menos dos: uno suelto se sale a menudo.
  */
-export function agreement(models, band) {
-  const dates = [...new Set(Object.values(models).flatMap((m) => m[band].map((d) => d.date)))].sort();
-  return dates.map((date, lead) => {
-    const days = Object.entries(models).map(([id, m]) => [id, m[band].find((d) => d.date === date)]).filter(([, d]) => d);
-    const range = (key) => [Math.min, Math.max].map((f) => Math.round(f(...days.map(([, d]) => d[key]))));
-    const snow = range('snow'); const score = range('score');
-    const [dSnow, dScore] = [snow, score].map(([a, b]) => b - a);
-    const split = { snow: dSnow >= 10 && snow[0] < snow[1] / 3, score: dScore >= 30 };
-    const own = days.filter(([id]) => id !== AUTO).length; // «Automático» no es una opinión más: mezcla las otras
-    const points = 100 - 4.5 * lead - 1.5 * (dSnow + dScore) - (own < 2 ? 10 : 0); // desde el octavo día no pasa de 70
-    const low = split.snow || split.score || tierOf(lead) === 2;
-    return { date, models: own, snow, score, split, confidence: low ? 'baja' : points > 70 ? 'alta' : 'media' };
-  });
+export function agreement(models, band, date, lead, shown = AUTO) {
+  const days = Object.entries(models).map(([id, m]) => [id, m[band].find((d) => d.date === date)]).filter(([, d]) => d);
+  const own = days.filter(([id]) => id !== AUTO); // «Automático» no es una opinión más: mezcla las otras
+  const seen = days.find(([id]) => id === shown)?.[1];
+  const values = (list, key) => list.map(([, d]) => Math.round(d[key]));
+  const range = (key) => [Math.min(...values(days, key)), Math.max(...values(days, key))];
+  const inDoubt = (key) => seen != null && values(own, key).filter((x) => APART[key](x, Math.round(seen[key]))).length > 1;
+  const snow = range('snow'); const score = range('score');
+  const split = { snow: inDoubt('snow'), score: inDoubt('score') };
+  const points = 100 - 4.5 * lead - 1.5 * (snow[1] - snow[0] + score[1] - score[0]) - (own.length < 2 ? 10 : 0); // desde el octavo día no pasa de 70
+  const low = split.snow || split.score || tierOf(lead) === 2;
+  return { models: own.length, snow, score, split, confidence: low ? 'baja' : points > 70 ? 'alta' : 'media' };
 }

@@ -6,6 +6,7 @@ import { parseHourly } from '../public/lib/openmeteo.js';
 import { RESORTS, resortById, sharing, todayLocal } from '../public/lib/resorts.js';
 import worker from '../src/worker.js';
 import { remote, LoginNeeded } from '../public/source.js';
+import { agreement } from '../public/lib/report.js';
 import { readSanIsidro, readLiftRadar, snowType } from '../src/bulletins.js';
 import { stubBody } from './helpers/openmeteo-stub.js';
 import { fakeD1 } from './helpers/d1.js';
@@ -85,7 +86,7 @@ test('la tarea programada descarga primero el historial y luego la previsión', 
   assert.equal(f.live, false);
   assert.equal(f.report.models.best_match.media.length, 15);
   assert.equal(f.report.models.meteofrance_seamless.media.length, 4);
-  assert.equal(f.report.consensus.media[14].models, 2);
+  assert.equal(agreement(f.report.models, 'media', f.report.models.best_match.media[14].date, 14).models, 2);
   assert.equal((await remote.compare(f)).length, 1);
   assert.equal(f.bulletins.length, 1); // en la tercera pasada, el parte
 });
