@@ -76,6 +76,25 @@ test('calibrar deja el espesor del parte, por arriba y por abajo', () => {
   }
 });
 
+test('la nieve que confirma un parte ya está pisada: apenas se asienta, y la reciente sigue contando', () => {
+  const storm = hours(8, (i) => ({ P: i < 34 ? 1.2 : 0 }));
+  const at = (rs, day) => rs[day * 24 + 9];
+  const free = simulate(createPack(30), storm);
+  const top = Math.round(at(free, 1).depth);
+  const seen = simulate(createPack(30), storm, { observed: { '2027-01-02': { depth: top } } });
+  assert.ok(at(free, 7).depth < 0.75 * top); // sin parte, la nieve recién caída se hunde
+  assert.ok(at(seen, 7).depth > 0.95 * top); // con él, no
+  for (const f of ['f24', 'f48', 'f72']) assert.ok(Math.abs(at(seen, 2)[f] - at(free, 2)[f]) < 1, f);
+});
+
+test('después de un parte, la pista sigue fundiendo y sumando nevadas', () => {
+  const observed = { '2027-01-01': { depth: 80 } };
+  const end = (f) => simulate(createPack(30), hours(5, f), { observed }).at(-1).depth;
+  assert.ok(end(() => ({ T: 8, SW: 300 })) < 75);
+  assert.ok(end((i) => ({ P: i > 90 ? 1 : 0 })) > 95);
+  assert.equal(end(() => ({ T: 25, SW: 900 })), 0);
+});
+
 test('una nevada tranquila tapa el viento anterior', () => {
   const d = run(80, hours(3, (i) => (i < 30 ? { P: 0.3, gust: 70 } : { P: 0.8 })))[2];
   assert.equal(d.off, 'polvo');

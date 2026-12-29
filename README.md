@@ -63,7 +63,7 @@ Si falta algo o el automático se equivoca, se pueden apuntar a mano los espesor
 
 El cálculo sigue a partir del parte:
 
-- **Espesor**: sustituye al calculado, y después se suman nevadas y se restan asentamiento y fusión.
+- **Espesor**: sustituye al calculado. Esa nieve cuenta como ya pisada, así que casi no se asienta más: después se suman nevadas, que sí se asientan, y se resta la fusión.
 - **Estado**: manda ese día. Después evoluciona (el polvo pasa a polvo dura y luego a dura; la húmeda, si hiela, a hielo) y deja de contar si nieva, llueve, funde o pasan 5 días. No cambia lo que se estima fuera de pista.
 
 La pestaña Parte enseña qué espesor calculaba la app antes de corregirse, para ver cuánto se equivoca.
@@ -103,7 +103,7 @@ ECMWF da un valor cada 6 horas a partir del sexto día; Open-Meteo interpola las
 - Los umbrales salen de la bibliografía y del sentido común. **Aún no están contrastados con una temporada de partes reales.**
 - La lista de estaciones vive en cada navegador: se pierde si se borran sus datos y no pasa sola de un dispositivo a otro.
 - Cualquiera que tenga la dirección puede apuntar partes a mano, o quitarlos.
-- No conoce la nieve producida, el pisado ni las acumulaciones por viento. Lo corrige el parte.
+- No conoce la nieve producida, el pisado de las nevadas posteriores al parte ni las acumulaciones por viento. Lo corrige el parte.
 - Los partes pueden llegar tarde o con errores: la app dice de cuándo son y enlaza la web de cada estación. Si una fuente cambia de formato, avisa y sigue con el último parte hasta que se ajuste el lector.
 - Formigal y Panticosa, y Astún y Candanchú, publican un solo parte para las dos.
 - El viento se aumenta un 15 % en la cota media y un 30 % en la cima, una aproximación fija.
