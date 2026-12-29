@@ -22,21 +22,32 @@ export const newSnowDensity = (T) => clamp(67.92 + 51.25 * Math.exp(Math.min(T, 
 export function createPack(depthCm = 0) {
   return {
     layers: depthCm > 0 ? [{ ice: (depthCm / 100) * 300, rho: 300, age: 999 }] : [], // de abajo arriba
+    piste: null, // desde el primer parte, las capas de la pista: dan el espesor, y `layers`, cuánta nieve es reciente
     liquid: 0, snowSinceWet: 0, hoursSinceWet: 999, hoursSinceSnow: 999, recentSnow: 0,
     reported: null, // último estado de pistas según el parte, y lo ocurrido desde entonces
   };
 }
-export const clonePack = (p) => ({ ...p, reported: p.reported && { ...p.reported }, layers: p.layers.map((l) => ({ ...l })) });
+const copy = (layers) => layers.map((l) => ({ ...l }));
+export const clonePack = (p) => ({ ...p, reported: p.reported && { ...p.reported }, layers: copy(p.layers), piste: p.piste && copy(p.piste) });
 
+const PACKED = 400; // densidad de la nieve pisada o producida
 const cm = (l) => (l.ice / l.rho) * 100;
-export const depthOf = (p, maxAge = Infinity) => p.layers.reduce((s, l) => (l.age <= maxAge ? s + cm(l) : s), 0);
-const iceOf = (p) => p.layers.reduce((s, l) => s + l.ice, 0);
+const heightOf = (layers) => layers.reduce((s, l) => s + cm(l), 0);
+/** Espesor total. */
+export const depthOf = (p) => heightOf(p.piste ?? p.layers);
+/** Lo que queda de la nieve caída en las últimas `hours` horas. */
+const freshOf = (p, hours) => heightOf(p.layers.filter((l) => l.age <= hours));
+const iceOf = (p) => (p.piste ?? p.layers).reduce((s, l) => s + l.ice, 0);
 
-/** Ajusta el espesor simulado al observado en el parte, añadiendo o quitando nieve vieja del fondo. */
+/**
+ * Ajusta el espesor simulado al observado en el parte. El parte mide pistas, y esa nieve ya está pisada: casi no se asienta más.
+ * En `layers` se añade o se quita nieve vieja del fondo, para no perder cuánta es reciente.
+ */
 export function calibrate(p, observedCm) {
-  let diff = observedCm - depthOf(p);
+  p.piste = observedCm > 0 ? [{ ice: (observedCm / 100) * PACKED, rho: PACKED, age: 999 }] : [];
+  let diff = observedCm - heightOf(p.layers);
   if (diff > 0) {
-    p.layers.unshift({ ice: (diff / 100) * 400, rho: 400, age: 999 }); // nieve pisada o producida
+    p.layers.unshift({ ice: (diff / 100) * PACKED, rho: PACKED, age: 999 });
     return;
   }
   while (diff < -0.01 && p.layers.length) {
@@ -46,6 +57,29 @@ export function calibrate(p, observedCm) {
   }
 }
 
+/** Funde hasta `mm` de agua desde la superficie y devuelve lo fundido. */
+function meltTop(layers, mm) {
+  let left = mm;
+  while (left > 0 && layers.length) {
+    const top = layers.at(-1);
+    const m = Math.min(left, top.ice);
+    top.ice -= m; left -= m;
+    if (top.ice < 1e-6) layers.pop();
+  }
+  return mm - left;
+}
+
+/** Funde en una sola las capas de más de 4 días. */
+function mergeOld(layers) {
+  let n = 0;
+  while (n < layers.length && layers[n].age > 96) n++;
+  if (n < 2) return;
+  const old = layers.splice(0, n);
+  const ice = old.reduce((s, l) => s + l.ice, 0);
+  const vol = old.reduce((s, l) => s + l.ice / l.rho, 0);
+  layers.unshift({ ice, rho: ice / vol, age: 999 });
+}
+
 /** Avanza una hora y devuelve el registro de esa hora. */
 export function step(p, h) {
   const T = h.T;
@@ -53,38 +87,34 @@ export function step(p, h) {
   const frac = P > 0 ? snowFraction(T, h.RH) : 0;
   const snowMm = P * frac;
   const rain = P - snowMm;
+  const packs = p.piste ? [p.layers, p.piste] : [p.layers];
 
-  for (const l of p.layers) {
-    const wet = p.liquid > 0.02 * iceOf(p);
-    const max = wet ? 480 : 340;
-    if (l.rho < max) l.rho += (max - l.rho) * (wet ? 0.02 : T < -5 ? 0.004 : 0.006);
+  const soaked = p.liquid > 0.02 * iceOf(p);
+  const max = soaked ? 480 : 340;
+  for (const l of packs.flat()) {
+    if (l.rho < max) l.rho += (max - l.rho) * (soaked ? 0.02 : T < -5 ? 0.004 : 0.006);
     l.age++;
   }
 
   let snowCm = 0;
   if (snowMm > 0) {
     const l = { ice: snowMm, rho: newSnowDensity(T), age: 0 };
-    p.layers.push(l);
+    for (const layers of packs) layers.push({ ...l });
     snowCm = cm(l);
   }
 
   // Fusión: temperatura + radiación (Pellicciotti et al., 2005)
   let melt = 0;
-  if (T > 1 && p.layers.length) {
+  if (T > 1) {
     const albedo = p.hoursSinceSnow < 48 ? 0.8 : 0.65;
-    let left = 0.05 * T + 0.0094 * (1 - albedo) * (h.SW ?? 0);
-    while (left > 0 && p.layers.length) {
-      const top = p.layers.at(-1);
-      const m = Math.min(left, top.ice);
-      top.ice -= m; left -= m; melt += m;
-      if (top.ice < 1e-6) p.layers.pop();
-    }
+    const mm = 0.05 * T + 0.0094 * (1 - albedo) * (h.SW ?? 0);
+    melt = Math.max(...packs.map((layers) => meltTop(layers, mm)));
   }
   p.liquid += melt + rain;
-  if (T < 0 && p.liquid > 0 && p.layers.length) {
+  if (T < 0 && p.liquid > 0 && packs.some((layers) => layers.length)) {
     const f = Math.min(p.liquid, 0.15 * -T);
     p.liquid -= f;
-    p.layers[0].ice += f;
+    for (const [bottom] of packs) if (bottom) bottom.ice += f;
   }
   p.liquid = Math.min(p.liquid, 0.06 * iceOf(p)); // el resto drena
 
@@ -100,22 +130,14 @@ export function step(p, h) {
     p.reported.wet ||= wet;
   }
 
-  // Funde en una sola las capas de más de 4 días
-  let n = 0;
-  while (n < p.layers.length && p.layers[n].age > 96) n++;
-  if (n > 1) {
-    const old = p.layers.splice(0, n);
-    const ice = old.reduce((s, l) => s + l.ice, 0);
-    const vol = old.reduce((s, l) => s + l.ice / l.rho, 0);
-    p.layers.unshift({ ice, rho: ice / vol, age: 999 });
-  }
+  packs.forEach(mergeOld);
 
   return {
     time: h.time, T, P, chill: windChill(T, h.wind ?? 0), snowLine: P > 0.1 && h.elevation ? snowLine(h.elevation, T, h.RH) : null, rain, snowCm, melt, wet,
     known: h.known ?? true, sun: h.SW != null,
     // Si el modelo no da rachas se estiman, y se avisa: suelen ser 1,5 veces el viento medio
     wind: h.wind ?? 0, gust: h.gust ?? (h.wind ?? 0) * 1.5, gustKnown: h.gust != null, cloud: h.cloud, low: h.low,
-    depth: depthOf(p), f24: depthOf(p, 24), f48: depthOf(p, 48), f72: depthOf(p, 72),
+    depth: depthOf(p), f24: freshOf(p, 24), f48: freshOf(p, 48), f72: freshOf(p, 72),
     snowSinceWet: p.snowSinceWet, hoursSinceWet: p.hoursSinceWet, hoursSinceSnow: p.hoursSinceSnow,
     reported: p.reported && { ...p.reported },
   };
