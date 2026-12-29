@@ -7,6 +7,10 @@
   "workers_dev": true,
   "preview_urls": false,
 
+  // Pasa las pruebas antes de publicar o de crear una versión previa. Si una falla, Wrangler se para y no sube nada.
+  // En local (wrangler dev) no se ejecutan, para que una prueba rota no cierre el servidor.
+  "build": { "command": "[ \"$WRANGLER_COMMAND\" = dev ] || npm test" },
+
   // Archivos estáticos: se sirven tal cual, sin ejecutar el Worker.
   // Lo que no exista en esta carpeta (/api/...) llega a src/worker.js.
   "assets": { "directory": "./public" },
