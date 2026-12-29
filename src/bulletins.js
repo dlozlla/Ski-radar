@@ -5,6 +5,7 @@
 //   read            true si esa hora es la de lectura, porque la fuente no da la del parte
 //   open, km, kmTotal, runs, runsTotal, lifts, liftsTotal; kmAbout, si los km son una estimación
 //   min, max        espesores en cm; depthDate es su fecha cuando se sabe que es anterior a la del parte
+//   reportDate      día en que la estación cambió su parte, si se sabe y es anterior a `date`
 //   quality, type   la nieve, con las palabras de la fuente y con los tipos de la app
 //   sectors, by     pistas y remontes abiertos por grupos, y qué son esos grupos
 //   site, credits   web de la estación y fuentes que hay que citar
@@ -21,8 +22,9 @@ export const SOURCES = {
     async read({ bulletin: { name, id } }, env) {
       const json = async (path) => (await get(name, `${env.LIFTRADAR_URL ?? 'https://liftradar.eu'}/${path}/${id}.json`)).json().catch(() => { throw new Error(`${name} devolvió datos inesperados`); });
       const report = await json('json');
-      const undated = report.status === 'open' && fromHub(report) && (report.snow?.valley_cm ?? report.snow?.mountain_cm) != null;
-      return readLiftRadar(report, undated ? await json('history') : null);
+      // Ninguna estación dice de cuándo es el espesor: se busca en el historial
+      const depth = report.status === 'open' && (report.snow?.valley_cm || report.snow?.mountain_cm);
+      return readLiftRadar(report, depth ? await json('history') : null);
     },
   },
 };
@@ -78,8 +80,8 @@ const LEVELS = { easy: 'Verdes y azules', intermediate: 'Rojas', difficult: 'Neg
 const sourcesOf = (report) => (report.source_details?.conditions ?? []).filter((s) => /^https?:\/\//.test(s.url));
 
 /**
- * Open Data Hub (Dolomitas) da el estado de los remontes en directo, pero conserva el espesor hasta que la estación lo cambia,
- * y no dice de cuándo es. Por eso su hora no fecha el parte, y la del espesor se busca en el historial.
+ * Open Data Hub (Dolomitas) da el estado de los remontes en directo, y su hora es la del último cambio de su ficha:
+ * no sirve para fechar el parte.
  */
 const fromHub = (report) => sourcesOf(report).some((s) => s.url.includes('opendatahub.com'));
 
@@ -96,13 +98,14 @@ export function readLiftRadar(report, history = null) {
   const at = dated ? own : checked;
   const date = at.slice(0, 10);
   const [min, max] = snow.valley_cm || snow.mountain_cm ? [snow.valley_cm, snow.mountain_cm] : [null, null]; // 0 y 0 es «sin dato»
-  const since = history && (min ?? max) != null ? lastChange(history.runs) : null;
+  const since = history && (min ?? max) != null ? lastChange(history.runs, min, max) : null;
+  const reported = !dated && !fromHub(report) ? own?.slice(0, 10) : null;
   const type = snowType(snow.condition) ?? SAME[snow.condition_type] ?? null;
   return {
     date, time: at.slice(11, 16), read: !dated, open: status === 'open',
     km: slopes.open_km_estimated ? Math.round(slopes.open_km) : slopes.open_km, kmTotal: slopes.total_km, kmAbout: slopes.open_km_estimated === true,
     runs: slopes.open, runsTotal: slopes.total, lifts: lifts.open, liftsTotal: lifts.total,
-    min, max, depthDate: since && since < date ? since : null,
+    min, max, depthDate: since && since < date ? since : null, reportDate: reported && reported < date ? reported : null,
     quality: report.country === 'es' && snow.condition ? snow.condition : NAMED[snow.condition_type] ?? null, type,
     by: 'Pistas', sectors: Object.entries(LEVELS).flatMap(([key, name]) => {
       const g = report.slopes_by_difficulty?.[key];
@@ -113,11 +116,11 @@ export function readLiftRadar(report, history = null) {
   };
 }
 
-/** Día en que el espesor tomó el valor que tiene ahora. */
-function lastChange({ time, valley_cm: low, mountain_cm: high }) {
-  let i = time.length - 1;
-  while (i > 0 && low[i - 1] === low.at(-1) && high[i - 1] === high.at(-1)) i--;
-  return time[i].slice(0, 10);
+/** Día en que el espesor tomó el valor que tiene ahora, o null si el historial aún no lo recoge. */
+function lastChange({ time, valley_cm: low, mountain_cm: high }, min, max) {
+  let i = time.length;
+  while (i > 0 && low[i - 1] === min && high[i - 1] === max) i--;
+  return time[i]?.slice(0, 10) ?? null;
 }
 
 /** Traduce el estado de la nieve a los tipos de la app; null si no se reconoce. */

@@ -6,7 +6,7 @@ import { el, num, cap, shortDay, relDay, leadOf, when } from './dom.js';
 import { app, lastBulletin } from './state.js';
 import { icon } from './icons.js';
 import { depthChart } from './charts.js';
-import { fold, status, facts, typeName, depthText, kmText } from './common.js';
+import { fold, status, facts, typeName, depthText, kmText, oldWarning } from './common.js';
 
 /** «de hoy», «del miércoles 23». */
 const ofDay = (date) => `de ${relDay(date)}`.replace('de el ', 'del ');
@@ -21,7 +21,8 @@ export function bulletinBar(f) {
     const why = !f.resort.bulletin ? 'Sin parte automático. Apúntalo para afinar la previsión' : f.bulletinAt ? 'La estación no publica un parte reciente' : 'Aún no se ha leído el parte de la estación';
     return el('a', { href: '#parte', class: 'bar', 'data-key': 'bar' }, el('span', {}, why), icon('abrir', 18));
   }
-  return el('a', { href: '#parte', class: 'bar', 'data-key': 'bar' }, el('span', {}, status(b), el('b', {}, facts(b)), el('small', {}, title(b), b.depthDate && `, espesor ${ofDay(b.depthDate)}`)), icon('abrir', 18));
+  const old = oldWarning(b, f.bulletinError);
+  return el('a', { href: '#parte', class: 'bar', 'data-key': 'bar' }, el('span', {}, status(b), el('b', {}, facts(b)), el('small', {}, title(b), !old && b.depthDate && `, espesor ${ofDay(b.depthDate)}`), old && el('small', { class: 'old' }, icon('aviso', 16), old)), icon('abrir', 18));
 }
 
 export function bulletinView(f) {
@@ -39,15 +40,18 @@ function bulletinCard(f, b) {
   const source = f.resort.bulletin;
   const snow = b.quality ?? typeName(b); const open = status(b);
   const missing = [!snow && 'cómo está la nieve', !hasDepth(b) && 'el espesor'].filter(Boolean);
+  const old = oldWarning(b, f.bulletinError);
   const [low, high] = source?.depths ?? ['Mínimo', 'Máximo'];
   const meter = (label, value, total, text = num) => value != null && el('div', { class: 'gauge' }, el('span', {}, label), el('b', {}, text(value), total != null && el('small', {}, ` de ${num(total)}`)),
     total > 0 && el('span', { class: 'meter' }, el('i', { style: `width:${Math.min(100, (value / total) * 100)}%` })));
   return el('section', { class: 'card bulletin' },
     el('header', {}, el('div', {}, el('p', { class: 'date' }, title(b)), el('h2', {}, snow || open || 'Sin dato de nieve')), snow && open),
     hasDepth(b) && el('div', { class: 'depths' }, [[low, b.min], [high, b.max]].map(([k, v]) => v != null && el('div', {}, el('b', {}, num(v), el('small', {}, ' cm')), el('span', {}, k)))),
-    b.depthDate && el('p', { class: 'note' }, `La estación da este espesor desde ${relDay(b.depthDate)}.`),
+    old && el('p', { class: 'old' }, icon('aviso', 18), `${old}.`),
+    b.depthDate && el('p', { class: 'note' }, `La estación da este espesor desde ${relDay(b.depthDate)}. ${old ? 'Puede estar atrasado o no haber cambiado: la' : 'La'} previsión parte de ese día y suma lo que ha nevado y fundido después.`),
     b.open !== false && [
-      missing.length > 0 && el('p', { class: 'note' }, `El parte no dice ${missing.join(' ni ')}.`),
+      missing.length > 0 && el('p', { class: 'note' }, `El parte no dice ${missing.join(' ni ')}.`,
+        !hasDepth(b) && f.resort.depthAt && [' Mira el espesor en ', link(f.resort.depthAt.url, f.resort.depthAt.name, icon('fuera', 14)), ' y apúntalo en «Corregir a mano».']),
       meter('Pistas abiertas', b.runs, b.runsTotal), meter('Remontes abiertos', b.lifts, b.liftsTotal), meter('Kilómetros esquiables', b.km, b.kmTotal, () => kmText(b)),
       b.sectors?.length > 0 && sectorTable(b)],
     source && el('p', { class: 'note' },

@@ -8,6 +8,7 @@ import worker from '../src/worker.js';
 import { remote } from '../public/source.js';
 import { agreement } from '../public/lib/report.js';
 import { readSanIsidro, readLiftRadar, snowType } from '../src/bulletins.js';
+import { oldWarning } from '../public/ui/common.js';
 import { stubBody } from './helpers/openmeteo-stub.js';
 import { fakeD1 } from './helpers/d1.js';
 
@@ -231,14 +232,14 @@ test('LiftRadar: el espesor corrige desde el día en que cambió, no desde el de
 test('LiftRadar: un parte conjunto se lee una vez para las dos estaciones, y no se repite antes de una hora', async () => {
   await remote.choose(['formigal', 'panticosa']);
   await remote.refresh('panticosa', ['bulletin']);
-  assert.deepEqual(asked, ['json/es/formigal-panticosa']);
-  for (const f of await remote.load()) assert.deepEqual([f.bulletins.length, f.bulletins[0].type, f.report.models.best_match.cima[0].depth], [1, 'humeda', 130], f.id);
+  assert.deepEqual(asked, ['json/es/formigal-panticosa', 'history/es/formigal-panticosa']);
+  for (const f of await remote.load()) assert.deepEqual([f.bulletins.length, f.bulletins[0].type, f.bulletins[0].depthDate, Object.keys(f.report.checks).sort()], [1, 'humeda', day(-4), [day(-4), todayLocal()]], f.id);
   wait(59);
   await remote.refresh('panticosa', ['bulletin']);
-  assert.equal(asked.length, 1);
+  assert.equal(asked.length, 2);
   wait(1);
   await remote.refresh('panticosa', ['bulletin']);
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 4);
 });
 
 test('LiftRadar: se distingue entre no haber parte y no poder leerlo', async () => {
@@ -288,7 +289,7 @@ test('leer un parte de LiftRadar', () => {
   // La estación no dice de cuándo es el parte: vale la hora de lectura, y se avisa
   assert.deepEqual(read('es/baqueira-beret'), {
     date: '2026-12-27', time: '13:41', read: true, open: true, km: 125, kmTotal: 175, kmAbout: true, runs: 94, runsTotal: 133, lifts: 34, liftsTotal: 36,
-    min: 60, max: 100, depthDate: null, quality: null, type: null, by: 'Pistas',
+    min: 60, max: 100, depthDate: null, reportDate: null, quality: null, type: null, by: 'Pistas',
     sectors: [['Verdes y azules', [54, 55]], ['Rojas', [36, 56]], ['Negras', [4, 15]], ['Itinerarios', [0, 7]]].map(([name, runs]) => ({ name, runs, lifts: null })),
     site: 'https://www.baqueira.es', credits: [{ name: 'baqueira.es', url: 'https://www.baqueira.es/' }],
   });
@@ -298,6 +299,8 @@ test('leer un parte de LiftRadar', () => {
   const kept = read('es/baqueira-beret', { status_from: '2026-12-26T13:40:00+01:00' }); // falló la última lectura: los datos son de la anterior
   assert.deepEqual([kept.date, kept.time], ['2026-12-26', '13:40']);
   const closed = read('es/alto-campoo');
+  assert.equal(closed.reportDate, '2026-11-09'); // la estación no ha vuelto a tocar su parte
+  assert.deepEqual([formigal.reportDate, read('it/kronplatz').reportDate], [null, null]); // la hora de Open Data Hub no es la del parte
   assert.deepEqual([closed.date, closed.open, closed.km, closed.runs, closed.min, closed.max, closed.type], ['2026-12-27', false, 0, 0, null, null, null]);
   assert.equal(read('es/baqueira-beret', { status: 'no_report' }), null);
   assert.throws(() => read('es/baqueira-beret', { status: 'abierta' }), /han cambiado/);
@@ -306,6 +309,10 @@ test('leer un parte de LiftRadar', () => {
   const kronplatz = (history) => { const b = read('it/kronplatz', {}, history); return [b.date, b.read, b.min, b.max, b.depthDate]; };
   assert.deepEqual(kronplatz(LIFT['history/it/kronplatz']), ['2026-12-27', true, 15, 60, '2026-12-21']);
   assert.deepEqual(kronplatz({ runs: { time: ['2026-12-26T08:24:08+01:00', '2026-12-27T08:24:30+01:00'], valley_cm: [10, 15], mountain_cm: [60, 60] } }).at(-1), null); // cambió hoy
+
+  // Lo mismo en las demás estaciones
+  assert.equal(read('es/baqueira-beret', {}, LIFT['history/es/baqueira-beret']).depthDate, '2026-12-23');
+  assert.equal(read('es/baqueira-beret', snow(70, 110), LIFT['history/es/baqueira-beret']).depthDate, null); // el historial aún no lo recoge
 
   // Solo se cuenta lo que se sabe
   const known = (...args) => { const b = read('es/baqueira-beret', snow(...args)); return [b.min, b.max, b.quality, b.type]; };
@@ -316,6 +323,18 @@ test('leer un parte de LiftRadar', () => {
   assert.deepEqual(known(10, 60, null, 'packed'), [10, 60, null, 'polvo_dura']);
   const french = readLiftRadar({ ...LIFT['json/es/baqueira-beret'], country: 'fr', ...snow(10, 60, 'Douce', 'packed') });
   assert.deepEqual([french.quality, french.type], [null, 'polvo_dura']);
+});
+
+test('se avisa de los partes viejos y de los espesores que no cambian', () => {
+  const b = { date: day(0), read: true, min: 60, max: 100, depthDate: null, reportDate: null };
+  assert.equal(oldWarning(b), null);
+  assert.equal(oldWarning({ ...b, depthDate: day(-3) }), null);
+  assert.equal(oldWarning({ ...b, depthDate: day(-6) }), 'Espesor sin cambios desde hace 6 días');
+  assert.match(oldWarning({ ...b, min: null, max: null, reportDate: day(-50) }), /no actualiza su parte desde el/);
+  // Si la fecha es la del parte también vale; si lo que falla es la lectura, la culpa no es de la estación
+  assert.match(oldWarning({ ...b, date: day(-5), read: false }), /no actualiza/);
+  assert.equal(oldWarning({ ...b, date: day(-5), read: false }, 'LiftRadar respondió 503'), null);
+  assert.equal(oldWarning({ ...b, date: day(-5) }), null);
 });
 
 test('los estados de la nieve se traducen, y los desconocidos no se adivinan', () => {
