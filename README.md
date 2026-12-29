@@ -55,7 +55,9 @@ Se lee solo de dos fuentes:
 
 LiftRadar también tiene San Isidro, pero sin espesor ni tipo de nieve, que son los dos datos que corrigen la previsión.
 
-Lo que una estación no publica no se rellena: la app lo dice y sigue con su cálculo. El 27 de diciembre de 2026, de las 41 estaciones del catálogo que se leen de LiftRadar, 33 daban el espesor y 12 el tipo de nieve. En las Dolomitas el espesor viene sin fecha: la app busca en el historial de LiftRadar desde qué día es el mismo, y corrige desde entonces.
+Lo que una estación no publica no se rellena: la app lo dice y sigue con su cálculo. El 27 de diciembre de 2026, de las 41 estaciones del catálogo que se leen de LiftRadar, 33 daban el espesor y 12 el tipo de nieve. El espesor viene sin fecha: la app busca en el historial de LiftRadar desde qué día es el mismo, y corrige desde entonces.
+
+La app avisa si el espesor lleva 4 días o más sin cambiar, o si la estación no ha tocado su parte en ese tiempo. Un espesor repetido no siempre está atrasado, así que se sigue usando. Arabba y Marmolada no publica el suyo en LiftRadar: el parte enlaza la página de Skiresort donde mirarlo, para apuntarlo a mano. No se lee sola porque esa web rechaza las lecturas automáticas.
 
 Si falta algo o el automático se equivoca, se pueden apuntar a mano los espesores, el estado de las pistas o las dos cosas. Lo apuntado manda, y vale para todos los que usan la app.
 

@@ -2,6 +2,7 @@
 // Solo se descargan datos de las que alguien ha elegido: el catálogo puede crecer sin coste.
 // El parte se lee de LiftRadar (`liftradar` es su archivo allí y `joint`, qué estaciones comparten parte)
 // o de la fuente que diga `bulletin`. Los lectores están en src/bulletins.js.
+// `depthAt` es una página donde mirar el espesor cuando el parte no lo trae: es solo un enlace, porque no permite leerla sola.
 const CATALOG = {
   'Cordillera Cantábrica y Galicia': [
     // LiftRadar también tiene San Isidro ('es/san-isidro'), pero sin espesor ni tipo de nieve
@@ -52,7 +53,8 @@ const CATALOG = {
     { id: 'val-gardena', name: 'Val Gardena y Alpe di Siusi', region: 'Italia', lat: 46.55, lon: 11.76, base: 1235, top: 2520, liftradar: 'it/val-gardena' },
     { id: 'val-di-fassa', name: 'Val di Fassa', region: 'Italia', lat: 46.47, lon: 11.77, base: 1320, top: 2640, liftradar: 'it/val-di-fassa' },
     { id: 'carezza', name: 'Carezza', region: 'Italia', lat: 46.43, lon: 11.59, base: 1180, top: 2340, liftradar: 'it/carezza' },
-    { id: 'arabba-marmolada', name: 'Arabba y Marmolada', region: 'Italia', lat: 46.47, lon: 11.87, base: 1445, top: 3270, liftradar: 'it/arabba-marmolada' },
+    { id: 'arabba-marmolada', name: 'Arabba y Marmolada', region: 'Italia', lat: 46.47, lon: 11.87, base: 1445, top: 3270, liftradar: 'it/arabba-marmolada',
+      depthAt: { name: 'Skiresort', url: 'https://www.skiresort.info/ski-resort/arabba-marmolada/snow-report' } },
     { id: 'tre-cime', name: 'Tre Cime (3 Zinnen)', region: 'Italia', lat: 46.71, lon: 12.38, base: 1130, top: 2200, liftradar: 'it/3-zinnen-dolomiten' },
     { id: 'fiemme-obereggen', name: 'Obereggen', region: 'Italia', lat: 46.38, lon: 11.53, base: 1550, top: 2160, liftradar: 'it/obereggen' },
     { id: 'val-di-fiemme', name: 'Val di Fiemme', region: 'Italia', lat: 46.31, lon: 11.50, base: 860, top: 2420, liftradar: 'it/val-di-fiemme' },

@@ -1,7 +1,7 @@
 // Piezas que usan varias vistas.
 import { SNOW_TYPES, levelOf } from '../lib/conditions.js';
 import { hasDepth } from '../lib/report.js';
-import { el, leadOf, num, span } from './dom.js';
+import { el, leadOf, num, relDay, span } from './dom.js';
 import { ui } from './state.js';
 import { icon, star, faceIcon } from './icons.js';
 
@@ -25,6 +25,18 @@ export const snowName = ({ piste }) => (piste === 'insuficiente' ? 'Nieve insufi
 export const isRecent = (b) => b != null && leadOf(b.date) > -2;
 /** «Abierta» o «Cerrada», si lo dice un parte reciente. */
 export const status = (b) => isRecent(b) && b.open != null && el('span', { class: `status ${b.open ? 'open' : 'closed'}` }, b.open ? 'Abierta' : 'Cerrada');
+
+const OLD_DAYS = 4;
+const isOld = (date) => date != null && leadOf(date) <= -OLD_DAYS;
+/**
+ * Aviso de que lo que publica la estación puede estar atrasado, o null. Si falla la lectura no se culpa a la estación: de eso avisa la propia lectura.
+ * Un espesor repetido no siempre está atrasado, así que se avisa pero se sigue usando.
+ */
+export function oldWarning(b, failed) {
+  const reported = b.reportDate ?? (b.read ? null : b.date);
+  if (!failed && isOld(reported)) return `La estación no actualiza su parte desde ${relDay(reported)}`;
+  return hasDepth(b) && isOld(b.depthDate) ? `Espesor sin cambios desde hace ${-leadOf(b.depthDate)} días` : null;
+}
 
 /** Nombre de la nieve del parte, o null si no la dice. */
 export const typeName = (b) => (b.type ? SNOW_TYPES[b.type].name : b.quality);

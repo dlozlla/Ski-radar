@@ -38,6 +38,7 @@ input[type=date] { -webkit-appearance: none; appearance: none; }
 select, input { min-height: 44px; padding: 8px 10px; border: 1px solid var(--axis); border-radius: 10px; background: var(--surface); }
 input[type=checkbox], input[type=radio] { min-height: 0; width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.old { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; color: var(--ink); } .old .line { flex: none; color: var(--warning); margin-top: 1px; }
 .note { color: var(--ink-2); font-size: 14px; }
 .card { display: block; background: var(--surface); border-radius: 18px; padding: 16px; margin: 0 0 12px; }
 .card > * + * { margin-top: 10px; }

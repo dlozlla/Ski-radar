@@ -20,12 +20,14 @@ export const hasDepth = (b) => (b?.min ?? b?.max) != null;
 
 /**
  * Un parte por día, con cada espesor en su fecha: lo apuntado a mano manda, y el automático completa lo que falte.
+ * Si un parte dice desde cuándo se repite su espesor, los de los días intermedios son el mismo dato y no cuentan como medidas nuevas.
  * `bulletins` va del más nuevo al más antiguo.
  */
 export function mergeBulletins(bulletins = [], observations = []) {
   const days = new Map();
   const add = (date, known) => days.set(date, { date, min: null, max: null, type: null, ...days.get(date), ...known });
   for (const { date, depthDate, min, max, type } of [...bulletins.toReversed(), ...observations]) {
+    if (depthDate) for (const d of days.values()) if (d.date > depthDate && d.date <= date) d.type ? add(d.date, { min: null, max: null }) : days.delete(d.date);
     if (hasDepth({ min, max })) add(depthDate ?? date, { min, max }); // van juntos: no se mezclan los de dos partes
     if (type) add(date, { type });
   }
