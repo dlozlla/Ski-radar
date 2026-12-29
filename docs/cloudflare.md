@@ -53,10 +53,16 @@ Las versiones previas no heredan la configuración de la app. Aquí van vacías 
 ### Las pruebas, antes de publicar
 Wrangler ejecuta `npm test` antes de publicar y antes de crear cada versión previa. Lo pide `build.command`, en `wrangler.jsonc`, así que no hay nada que configurar en el panel. Si falla una prueba, Wrangler se para y no sube nada:
 
-- **En una PR**, la comprobación «Workers Builds» sale en rojo. Es un aviso: GitHub deja fusionarla igualmente.
-- **En la rama de producción**, el despliegue se cancela y sigue funcionando la última versión publicada. Este es el freno de verdad, y también vale si publicas a mano con `npm run deploy`. Hasta que se arregle la prueba no se publica ningún otro cambio.
+- **En una PR**, la comprobación «Workers Builds» sale en rojo. Con la regla de abajo, GitHub no deja fusionarla.
+- **En la rama de producción**, el despliegue se cancela y sigue funcionando la última versión publicada. También vale si publicas a mano con `npm run deploy`. Hasta que se arregle la prueba no se publica ningún otro cambio.
 
-Para que GitHub tampoco deje fusionar una PR en rojo (opcional): en el repositorio, **Settings → Rules → Rulesets → New branch ruleset**, con `main` como rama, marca **Require status checks to pass** y añade `Workers Builds: ski-radar`.
+La regla se crea una sola vez, en el repositorio de GitHub. Sin ella, el rojo es solo un aviso:
+
+1. Abre **Settings → Rules → Rulesets → New ruleset → New branch ruleset**.
+2. Ponle un nombre y cambia **Enforcement status** a **Active**. Deja vacía la **Bypass list**: quien esté en ella se salta la regla.
+3. En **Target branches**, pulsa **Add target → Include default branch**.
+4. Marca **Require status checks to pass**, pulsa **Add checks**, escribe `Workers Builds: ski-radar` y elígela.
+5. Pulsa **Create**.
 
 ## Primer despliegue, solo con el navegador
 
