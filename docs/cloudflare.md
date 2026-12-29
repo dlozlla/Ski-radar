@@ -46,9 +46,17 @@ Tampoco puede gastar el cupo de las fuentes pulsando «Actualizar»: si la últi
 Wrangler es la herramienta de línea de comandos de Cloudflare, y `wrangler.jsonc` describe todo lo anterior. Workers Builds la ejecuta por ti cada vez que cambia el código en GitHub:
 
 - En la rama de producción publica la app (`npx wrangler deploy`).
-- En las demás crea una [versión previa](https://developers.cloudflare.com/workers/previews/) (`npx wrangler preview`), una copia aparte que no toca la app publicada. De ahí sale la comprobación «Workers Builds» de cada PR: en verde, el código compila y Cloudflare lo acepta.
+- En las demás crea una [versión previa](https://developers.cloudflare.com/workers/previews/) (`npx wrangler preview`), una copia aparte que no toca la app publicada. De ahí sale la comprobación «Workers Builds» de cada PR: en verde, las pruebas pasan, el código compila y Cloudflare lo acepta.
 
 Las versiones previas no heredan la configuración de la app. Aquí van vacías a propósito (`"previews": {}`): sin base de datos y sin dirección pública. Sirven para comprobar, no para abrirlas.
+
+### Las pruebas, antes de publicar
+Wrangler ejecuta `npm test` antes de publicar y antes de crear cada versión previa. Lo pide `build.command`, en `wrangler.jsonc`, así que no hay nada que configurar en el panel. Si falla una prueba, Wrangler se para y no sube nada:
+
+- **En una PR**, la comprobación «Workers Builds» sale en rojo. Es un aviso: GitHub deja fusionarla igualmente.
+- **En la rama de producción**, el despliegue se cancela y sigue funcionando la última versión publicada. Este es el freno de verdad, y también vale si publicas a mano con `npm run deploy`. Hasta que se arregle la prueba no se publica ningún otro cambio.
+
+Para que GitHub tampoco deje fusionar una PR en rojo (opcional): en el repositorio, **Settings → Rules → Rulesets → New branch ruleset**, con `main` como rama, marca **Require status checks to pass** y añade `Workers Builds: ski-radar`.
 
 ## Primer despliegue, solo con el navegador
 
@@ -59,7 +67,7 @@ Los nombres del panel pueden variar un poco.
 3. Comprueba la configuración:
    - Nombre: `ski-radar`. Tiene que coincidir con el de `wrangler.jsonc`.
    - Rama de producción: la que contenga este código.
-   - Comando de compilación: vacío.
+   - Comando de compilación: vacío. Las pruebas no van aquí: las lanza Wrangler al desplegar.
    - Comando de despliegue: `npx wrangler deploy`.
 4. Despliega. Así se crean el Worker, la base de datos y la tarea programada.
 5. Abre la dirección `https://ski-radar.<tu-subdominio>.workers.dev` y elige tus estaciones. Sus datos se descargan en ese momento; si eliges más de cinco que nadie seguía, el resto llega en unos minutos.
@@ -78,7 +86,8 @@ En el iPhone: Safari → Compartir → **Añadir a pantalla de inicio**. Ese ico
 |---|---|
 | Ha desaparecido tu lista de estaciones | Se pierde si borras los datos del navegador o si navegas en privado. Vuelve a elegirlas: sus datos siguen en el servidor |
 | «La última lectura automática falló» en la pestaña Parte | La fuente del parte no responde o ha cambiado. En el segundo caso hay que ajustar `src/bulletins.js`. Mientras, puedes apuntar el parte a mano |
-| La comprobación «Workers Builds» de una PR sale en rojo | Esa rama no compila o Cloudflare no la acepta; el motivo está al final del registro. La app publicada sigue igual |
+| La comprobación «Workers Builds» de una PR sale en rojo | Falla una prueba, la rama no compila o Cloudflare no la acepta. El motivo está en el registro; si es una prueba, busca `✖`. La app publicada sigue igual |
+| Has fusionado un cambio y la app no se actualiza | Mira el último despliegue en el panel del Worker. Si falló una prueba, no se publicó: arréglala en otra PR |
 | «Open-Meteo respondió 429» | Cupo agotado. La página pide los datos por su cuenta y el Worker lo reintenta cada hora |
 | «Exceeded CPU time limit» en los logs | El Worker ha pasado de 10 ms: hay que revisar `src/jobs.js` |
 | El despliegue falla al crear D1 | El token del despliegue puede no tener permiso de edición de D1. Se añade en **My Profile → API Tokens** |
