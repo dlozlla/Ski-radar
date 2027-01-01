@@ -5,19 +5,21 @@ import { todayLocal, timeLocal } from '../lib/resorts.js';
 import { leadOf } from './dom.js';
 
 const KEY = 'ski-radar';
-const SAVED = ['model', 'band', 'long', 'resort'];
+const SAVED = ['model', 'long', 'resort'];
 const pick = (o) => Object.fromEntries(SAVED.filter((k) => o?.[k] != null).map((k) => [k, o[k]]));
 const saved = (() => { try { return pick(JSON.parse(localStorage.getItem(KEY))); } catch { return {}; } })();
 
+/** Altitud por defecto: la media entre la cota baja y la alta. Ver otra es una consulta puntual: ni se guarda ni pasa a otra estación. */
+export const BAND = 'media';
 /** `open` recuerda qué apartados están desplegados al volver a pintar. */
-export const ui = { model: AUTO, band: 'media', long: false, resort: null, ...saved, date: null, open: new Set() };
+export const ui = { model: AUTO, band: BAND, long: false, resort: null, ...saved, date: null, open: new Set() };
 if (!MODELS.some((m) => m.id === ui.model)) ui.model = AUTO;
 export const data = { followed: [] };
 /** Lo rellena app.js: de dónde salen los datos y cómo hacer cambios. */
 export const app = { source: null, act: null, fail: null, render: null };
 
 export function set(change) {
-  Object.assign(ui, change);
+  Object.assign(ui, change.resort && { band: BAND }, change);
   try { localStorage.setItem(KEY, JSON.stringify(pick(ui))); } catch { /* sin almacenamiento */ }
   app.render();
 }

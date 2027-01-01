@@ -1,7 +1,7 @@
 // Arranque, navegación entre pestañas y carga de datos. Cada vista está en ui/.
 import { remote, demo } from './source.js';
 import { $, el } from './ui/dom.js';
-import { app, data, ui, set, current } from './ui/state.js';
+import { app, data, ui, set, current, BAND } from './ui/state.js';
 import { icon } from './ui/icons.js';
 import { forecastView, forgetCompared } from './ui/forecast.js';
 import { bulletinView } from './ui/bulletin.js';
@@ -16,6 +16,7 @@ const tab = () => (location.hash.slice(1) in TABS ? location.hash.slice(1) : 'pr
 function render() {
   if (!current()) ui.resort = data.followed[0]?.resort.id ?? null;
   const f = current(); const view = tab();
+  if (view === 'estaciones') ui.band = BAND; // se comparan todas a su altura media
   const key = document.activeElement?.dataset.key;
   hideTip();
   $('#title').replaceChildren(title(view, f));
