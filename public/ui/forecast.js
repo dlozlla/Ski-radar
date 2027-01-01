@@ -4,7 +4,7 @@ import { SNOW_TYPES, POWDER, PART_DAYS, levelOf } from '../lib/conditions.js';
 import { PAUSE } from '../lib/openmeteo.js';
 import { TIERS } from '../lib/report.js';
 import { el, weekday, dayNum, dayName, longDay, relDay, when, num, span, cap, leadOf } from './dom.js';
-import { ui, app, set, tier, modelOf, daysOf, dayOf, agreementOf, firmDates, rangeOf, defaultDate, bestOf, lastBulletin } from './state.js';
+import { BAND, ui, app, set, tier, modelOf, daysOf, dayOf, agreementOf, firmDates, rangeOf, defaultDate, bestOf, lastBulletin } from './state.js';
 import { icon, skyIcon, star, moon, signal, SKY_NAMES } from './icons.js';
 import { profile } from './profile.js';
 import { bulletinBar } from './bulletin.js';
@@ -19,7 +19,7 @@ export function forecastView(f) {
   return [
     bulletinBar(f),
     el('section', { class: 'card week' }, headline(f), strip(f, dates),
-      el('p', { class: 'note' }, `Nieve nueva a ${num(f.report.bands.find((b) => b.id === ui.band).elevation)} m`, ui.model !== AUTO && [`, según ${modelOf().name}. `, el('a', { href: '#ajustes' }, 'Cambiar')],
+      el('p', { class: 'note' }, `Previsión a ${num(f.report.bands.find((b) => b.id === ui.band).elevation)} m${ui.band === BAND ? ', la altura media' : ''}`, ui.model !== AUTO && [`, según ${modelOf().name}. `, el('a', { href: '#ajustes' }, 'Cambiar')],
         dates.some((d) => dayOf(f, d)?.night) && el('span', { class: 'key' }, moon(), 'Nieva sobre todo de noche'),
         dates.some((d) => dayOf(f, d) && doubt(agreementOf(f, d))) && doubtKey())),
     el('div', { class: 'columns' },

@@ -16,7 +16,7 @@ export const welcomeView = () => el('section', { class: 'card welcome' },
 export function resortsView() {
   const dates = [...new Set(data.followed.flatMap(firmDates))].sort().slice(0, 7);
   return [
-    el('p', { class: 'note' }, 'Cómo pinta cada día para esquiar. Toca una estación para ver su previsión.',
+    el('p', { class: 'note' }, 'Cómo pinta cada día para esquiar a la altura media de cada estación. Toca una estación para ver su previsión.',
       data.followed.some((f) => dates.some((d) => dayOf(f, d) && agreementOf(f, d).split.score)) && doubtKey()),
     dates.length > 0 && el('div', { class: 'cells heads', 'aria-hidden': 'true' }, dates.map((d) => el('span', {}, leadOf(d) === 0 ? 'Hoy' : cap(weekday(d)), el('b', {}, dayNum(d))))),
     ...data.followed.map((f) => resortCard(f, dates)),

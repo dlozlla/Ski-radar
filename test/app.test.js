@@ -450,3 +450,23 @@ test('el catálogo es coherente', () => {
   assert.deepEqual(RESORTS.filter((r) => !r.bulletin).map((r) => r.id), ['port-del-comte']);
   assert.equal(resortById('san-isidro').bulletin.name, 'San-Isidro.NET');
 });
+
+test('se abre a la altura media, aunque antes se hubiera mirado otra altitud', async () => {
+  const store = { 'ski-radar': JSON.stringify({ band: 'cima', long: true }) };
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } } });
+  try {
+    const { ui, set, app } = await import('../public/ui/state.js?altura');
+    app.render = () => {};
+    assert.deepEqual([ui.band, ui.long], ['media', true]);
+    set({ band: 'cima' });
+    assert.equal(ui.band, 'cima');
+    assert.equal(JSON.parse(store['ski-radar']).band, undefined);
+    set({ date: day(1) });
+    assert.equal(ui.band, 'cima'); // al cambiar de día se mantiene
+    set({ resort: 'formigal' });
+    assert.equal(ui.band, 'media');
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete globalThis.localStorage;
+  }
+});
